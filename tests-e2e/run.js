@@ -257,9 +257,24 @@ async function main() {
   const cardText = card ? await card.$eval('#title', (e) => e.textContent) : '';
   ok(cardText.length > 3 && !!(card && (await card.$('#art svg'))), 'the card has a line and a drawing');
 
+  // Windows can hand focus back a moment after a dialog closes; the menu
+  // closes on blur, so a right-click straight after a dialog can be undone.
+  // Wait until the menu window is really shown, retry, and say what every
+  // window was doing if it never shows.
+  const windows = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((w) => `${w.getTitle()} visible=${w.isVisible()} focused=${w.isFocused()}`)
+    );
+  const menuShown = () =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'RadTempo menu' && w.isVisible()));
   const openFromMenu = async (path_) => {
-    await widget.dispatchEvent('#card', 'contextmenu', { clientX: 40, clientY: 60 });
-    await sleep(400);
+    for (let i = 0; i < 4; i++) {
+      await widget.dispatchEvent('#card', 'contextmenu', { clientX: 40, clientY: 60 });
+      await sleep(400);
+      if (await menuShown()) break;
+      console.log(`    (menu not shown on try ${i + 1}: ${(await windows()).join('; ')})`);
+      await sleep(700);
+    }
     for (const p of path_) {
       await menu.click(`.view:not(.leaving) .item:has-text("${p}")`);
       await sleep(380);
