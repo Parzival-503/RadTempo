@@ -24,6 +24,18 @@ your shift, paste your own QGenda calendar link in Settings > Schedule; your
 hourly rate (for the dollar figures) goes in Settings > Money. Both stay on
 your PC, in your settings file.
 
+**Wellness** (right-click > Wellness) has four modes, switched with one click:
+*Easy* (a nudge after 60 or 90 minutes at the desk), *Eyes* (a 20-second
+"look far" every 20 minutes and a real break every hour), *Deep focus* (hold a
+2-hour block with short gaps between studies and earn a reward break) and
+*Off*. Copy any of them to make your own, and export or import modes as
+files. Your reward list stays private: the screen says "Reward time" unless
+you choose to show the names.
+
+**Rewards** (right-click > Rewards) pays a little for each study under par,
+each rung of the daily goal and each focus block, up to a weekly cap. It can
+track something you are saving for. Losing never costs anything.
+
 For IT and security reviewers: [SECURITY.md](SECURITY.md) lists exactly what
 the app watches, stores and connects to.
 

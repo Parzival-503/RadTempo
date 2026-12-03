@@ -1,0 +1,85 @@
+# RadTempo: working notes
+
+This repository is public. Nothing that ships, and nothing in this file,
+names a person, a hospital or a work link. Commits are made as Avecina Studio.
+No real patient information goes into any file, test or commit: use invented
+samples.
+
+## Before handing over any change
+
+```
+npm test                                          # engine unit tests
+python3 tools/helper_check.py                     # helper static checks, must print PASS
+python3 tools/ahk_check.py RadTempo.ahk           # the classic script, must print PASS
+node tools/dash_harness.js RadTempo.ahk           # must print PASS
+python3 tools/build_dashboard.py --check          # the classic's dashboard block is up to date
+xvfb-run -a -s "-screen 0 1600x1000x24" node tests-e2e/run.js   # every window; screenshots in e2e-shots/
+```
+
+Look at the screenshots before handing over a visual change. Then push and
+read the Windows job of `.github/workflows/build-windows.yml`, which publishes
+the `radtempo-latest` release only if everything passes.
+
+The dashboard is edited in `tools/dashboard/{tpl.html,app.js}`, then
+`python3 tools/build_dashboard.py` rewrites the classic's generated block.
+app.js stays ASCII outside strings. Its CSS is one flat sheet: a new class
+name must not reuse an existing one (`.cd` is the number tile; the calendar's
+day cell is `.cday` since sharing `.cd` squashed every tile).
+
+## Wellness
+
+`src/engine/wellness.js` (the clock), `wellness-prefs.js` (modes, rewards,
+tone, the line deck), `wellness-lines.js` (the card's lines);
+`test/wellness.test.js` pins the rules below.
+
+- **Strain is time at the desk**, from physical idle time. A break (idle past
+  `breakMs`) is the only thing that clears it; dismissing a card does not.
+- **Modes**: Easy (one nudge), Eyes (a small 20-second "look far" card plus
+  the hourly nudge), Deep focus, Off, and the person's own copies. Built-in
+  modes are read-only; "Copy to make it mine" makes an editable one. Every
+  number is clamped to `MODE_FIELDS`; 0 means off where the field says so.
+  Modes export as `.rtmode` JSON (no rewards, no own lines).
+- **A focus block judges the gaps BETWEEN studies, never time inside one.**
+  Dictation means long idle stretches inside a study are work. A gap longer
+  than `maxGapMin`, or gaps adding up past `totalGapMin`, end the block with a
+  gentle note and cost nothing. A break pauses the block (the gap minutes
+  before it are given back); a pause longer than `pauseMin` ends it. Nudges
+  stay quiet during a block.
+- **Rewards are private by default**: the card and the widget say "Reward
+  time" and the minutes, never the label, unless `showLabel` is on. The log
+  (`RadTempo_Focus.csv`: Date, Time, Kind, Minutes) records `block` or
+  `reward`, never which reward.
+- **The card never takes focus** (dictation goes on) and is never a modal
+  box. Lines are dealt from a shuffled deck saved in the prefs, so none
+  repeats until all in that tone were shown, across restarts. Tones: Funny
+  (funny + tips), Calm (calm + tips), Just the tip. The person's own lines
+  join every tone. Lines stay work-safe and no longer than the card fits
+  (the test checks lengths).
+- Drawings are inline SVG in `src/ui/card/art.js`, animated by CSS and still
+  under reduced motion. No image files.
+
+## The reward bank
+
+`analytics.rewardLedger()` is the single place earnings are computed:
+
+```
+parPts   = wins + streakBonus * floor(bestStreak / streakEvery)
+goalPts  = rungPts * n(n+1)/2            n = goal rungs cleared
+focusMul = 0.75 + 0.5 * winRate          scales the goal half only
+blockPts = rewardBlockPts * focus blocks earned that day
+points   = parPts + goalPts * focusMul + blockPts
+dollars  = points * perPoint, capped per ISO week
+```
+
+- **Every payout is flat.** A par win never pays more for a bigger margin, a
+  focus block never pays more for more studies: either would put a price on
+  reading faster, which this app exists to avoid. Losing costs nothing.
+- **Earnings are derived from the logs, never stored.** Only cash-outs are
+  written (`RadTempo_Rewards.csv`). Nothing counts before `REWARD_START`.
+  Nothing is bought automatically.
+- The dashboard's `rwDays()` in app.js repeats the same arithmetic; keep the
+  two in step. Focus blocks are logged only by the app, so the classic
+  `RadTempo.ahk` bank does not include them (its dashboard reads an empty
+  focus list and shows 0 blocks).
+- "Saving for" (`RewardGoalName`, `RewardGoalAmount` in the INI) only draws a
+  progress bar against the balance.

@@ -31,6 +31,9 @@ function defaults() {
     rewardWeekCap: 150,
     rewardStoreUrl: 'https://www.amazon.com/gift-cards',
     rewardStart: '',
+    rewardBlockPts: 4,
+    rewardGoalName: '',
+    rewardGoalAmt: 0,
     parStreak: 0,
     parBestStreak: 0,
     shiftUrl: '',
@@ -98,6 +101,12 @@ function createSettings(file) {
     if (isNum(v) && +v > 0) cfg.rewardWeekCap = +v;
     v = S('RewardStoreUrl');
     if (!blank(v)) cfg.rewardStoreUrl = v;
+    v = S('RewardBlockPts', 4);
+    if (isNum(v) && +v >= 0 && +v <= 1000) cfg.rewardBlockPts = +v;
+    v = S('RewardGoalName');
+    if (!blank(v)) cfg.rewardGoalName = String(v).slice(0, 40);
+    v = S('RewardGoalAmount');
+    if (!blank(v) && isNum(v) && +v > 0) cfg.rewardGoalAmt = +v;
     v = S('RewardStartDate');
     if (!blank(v) && String(v).length === 8) cfg.rewardStart = String(v);
     else {
@@ -179,6 +188,11 @@ const FIELDS = [
   { group: 'Rewards', key: 'RewardRungPts', prop: 'rewardRungPts', label: 'Points for the first rung', type: 'num', min: 1, max: 1000 },
   { group: 'Rewards', key: 'RewardStreakEvery', prop: 'rewardStreakEvery', label: 'Streak bonus every', unit: 'wins in a row', type: 'int', min: 1, max: 100 },
   { group: 'Rewards', key: 'RewardStreakBonus', prop: 'rewardStreakBonus', label: 'Streak bonus', unit: 'points', type: 'num', min: 0, max: 1000 },
+  { group: 'Rewards', key: 'RewardBlockPts', prop: 'rewardBlockPts', label: 'Points per focus block', unit: 'points', type: 'num', min: 0, max: 1000,
+    help: 'Paid for each focus block earned in the Deep focus mode (or a mode of your own with focus blocks). Flat: a block is about the gaps between studies, never how fast they were read.' },
+  { group: 'Rewards', key: 'RewardGoalName', prop: 'rewardGoalName', label: 'Saving for', type: 'text',
+    help: 'Optional. Something the bank is saving up for, shown with a progress bar in Rewards.' },
+  { group: 'Rewards', key: 'RewardGoalAmount', prop: 'rewardGoalAmt', label: 'It costs', unit: '$', type: 'num', min: 0, max: 100000 },
   { group: 'Rewards', key: 'RewardStoreUrl', prop: 'rewardStoreUrl', label: 'Gift card page', type: 'text' },
   { group: 'Schedule', key: 'ShiftUrl', prop: 'shiftUrl', label: 'QGenda calendar link (iCal)', type: 'text', mono: true, secret: true,
     help: 'Your own link, kept only on this PC. In QGenda: Schedule > Calendar subscription (iCal), copy the link and paste it here. Empty = no schedule.' },

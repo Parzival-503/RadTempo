@@ -30,7 +30,7 @@
   }
   document.addEventListener('mousemove', (e) => {
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    setInside(!!(el && (card.contains(el) || banner.contains(el))));
+    setInside(!!(el && (card.contains(el) || banner.contains(el) || $('well').contains(el))));
   });
   document.addEventListener('mouseleave', () => setInside(false));
 
@@ -74,6 +74,51 @@
   };
   $('slot').onclick = () => rt.send('w:action', 'par');
   $('ivuStat').onclick = () => rt.send('w:action', 'breakdown');
+  $('well').onclick = () => rt.send('w:action', 'well');
+
+  // The wellness tab: focus block progress, a reward waiting, a reward break.
+  function renderWell(w) {
+    const el = $('well');
+    if (!w) {
+      el.hidden = true;
+      return 0;
+    }
+    el.hidden = false;
+    let cls = w.kind;
+    let ic = 'target';
+    let text = '';
+    let pct = w.pct || 0;
+    let tip = '';
+    if (w.kind === 'focus') {
+      if (!w.active) {
+        cls = 'idle';
+        text = 'FOCUS ' + w.text;
+        tip = 'Deep focus: a block starts with your next study. Click for details.';
+      } else if (w.paused) {
+        cls = 'paused';
+        text = 'PAUSED ' + w.text;
+        tip = 'On a break: the focus block is paused, not lost. Click for details.';
+      } else {
+        cls = w.gapPct >= 60 ? 'gap' : 'focus';
+        text = w.text;
+        tip = w.gapPct >= 60 ? 'Focus block: the gap since the last study is getting long.' : 'Focus block in progress. Click for details.';
+      }
+    } else if (w.kind === 'ready') {
+      ic = 'gift';
+      text = w.n > 1 ? `${w.n} REWARDS READY` : `REWARD READY · ${w.min} MIN`;
+      tip = 'You earned a reward break. Click to take it.';
+    } else if (w.kind === 'reward') {
+      ic = 'clock';
+      text = 'REWARD ' + w.text;
+      tip = 'Reward break: time left. The card calls you back.';
+    }
+    el.className = 'wpill ' + cls;
+    setHtml($('wellIcon'), icon(ic));
+    $('wellText').textContent = text;
+    $('wellBar').style.width = pct + '%';
+    el.title = tip;
+    return el.offsetWidth;
+  }
 
   // Modality strip, built once.
   let modsBuilt = false;
@@ -134,6 +179,9 @@
     const bar = $('bar');
     bar.style.width = (v.bar && v.bar.pct != null ? v.bar.pct : 100) + '%';
     bar.style.background = (v.bar && v.bar.color) || '#2b2b52';
+
+    const ww = renderWell(v.well);
+    banner.style.right = ww ? ww + 14 + 'px' : '';
 
     const bn = v.banner;
     if (bn && bn.text) {

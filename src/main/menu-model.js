@@ -10,7 +10,7 @@
 const { MOD_COLORS } = require('../engine/modality');
 
 function buildMenu(ctx) {
-  const { view: v, goal, cfg, reward, widgetVisible, helper, startWithWindows } = ctx;
+  const { view: v, goal, cfg, reward, widgetVisible, helper, startWithWindows, well } = ctx;
   const sep = { sep: true };
 
   const goalSub = [
@@ -34,6 +34,7 @@ function buildMenu(ctx) {
     { id: 'reward:bank', label: 'The bank', icon: 'bank', hint: '$' + reward.balance.toFixed(2) },
     sep,
     { id: 'reward:cashout', label: 'Cash out…', icon: 'gift', disabled: reward.balance < 1 },
+    { id: 'reward:saving', label: 'Saving for…', icon: 'star', hint: reward.saving ? `${reward.saving.pct}%` : '' },
     sep,
     { id: 'reward:rate', label: 'Dollars per point…', icon: 'coin', hint: '$' + cfg.rewardPerPoint.toFixed(2) },
     { id: 'reward:restart', label: 'Start the bank today', icon: 'refresh' },
@@ -70,13 +71,20 @@ function buildMenu(ctx) {
     ...[30, 60, 90].map((s) => ({ id: 'act:idle:' + s, label: `${s} seconds`, check: 'radio', on: Math.round(cfg.actIdleMs / 1000) === s })),
   ];
 
+  // Modes switch in place with one click; the menu stays open.
+  const W = well || { mode: 'easy', modes: [], ready: 0 };
   const wellSub = [
+    { label: 'Mode', section: true },
+    ...W.modes.map((m) => ({ id: 'well:mode:' + m.id, label: m.name, check: 'radio', on: m.id === W.mode })),
+    sep,
+    ...(W.ready > 0 ? [{ id: 'well:reward', label: 'Take my reward break', icon: 'gift', hint: `${W.ready} ready` }] : []),
     { id: 'well:status', label: 'Where am I?', icon: 'gauge' },
-    { id: 'well:preview', label: 'Preview a nudge', icon: 'bell' },
+    { id: 'well:settings', label: 'Wellness settings…', icon: 'sliders' },
+    ...(W.mode === 'easy'
+      ? [sep, { label: 'Easy: nudge after', section: true }, ...[60, 90].map((m) => ({ id: 'well:min:' + m, label: `${m} min at the desk`, check: 'radio', on: cfg.wellnessMinutes === m }))]
+      : []),
     sep,
-    { label: 'Nudge after', section: true },
-    ...[60, 90].map((m) => ({ id: 'well:min:' + m, label: `${m} min at the desk`, check: 'radio', on: cfg.wellnessMinutes === m })),
-    sep,
+    { id: 'well:preview', label: 'Preview a card', icon: 'bell' },
     { id: 'well:reset', label: 'Reset strain', icon: 'refresh' },
   ];
 
@@ -100,7 +108,6 @@ function buildMenu(ctx) {
   const settingsSub = [
     { id: 'par', label: 'Par & overtime', icon: 'flag', sub: parSub },
     { id: 'act', label: 'Activity tracking', icon: 'mouse', sub: actSub },
-    { id: 'well', label: 'Wellness', icon: 'heart', sub: wellSub },
     sep,
     { id: 'login:toggle', label: 'Start with Windows', check: true, on: startWithWindows },
     { id: 'settings', label: 'All settings…', icon: 'sliders' },
@@ -112,6 +119,7 @@ function buildMenu(ctx) {
     { id: 'dashboard', label: 'Dashboard', icon: 'chart' },
     { id: 'goal', label: 'Daily goal', icon: 'target', hint: goal.goal > 0 ? `${goal.goal.toFixed(1)}` : '', sub: goalSub },
     ...(cfg.rewardEnabled ? [{ id: 'rewards', label: 'Rewards', icon: 'gift', hint: '$' + reward.balance.toFixed(2), sub: rewardSub }] : []),
+    { id: 'well', label: 'Wellness', icon: 'heart', hint: W.ready > 0 ? 'reward ready' : (W.modes.find((m) => m.id === W.mode) || {}).name || '', sub: wellSub },
     { id: 'calib', label: "Correct today's total…", icon: 'delta' },
     { label: 'This study', section: true },
     { id: 'exam', label: 'Exam title', icon: 'doc', sub: examSub },

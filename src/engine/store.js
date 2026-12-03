@@ -8,6 +8,8 @@
 //   RadTempo_IVUAdjust.csv  Date,Adjust,PowerScribeTotal,Recorded
 //   RadTempo_Rewards.csv    Date,Amount,Note (cash-outs)
 //   RadTempo_Shifts.csv     #fetched,<stamp> then Date,Shift names
+//   RadTempo_Focus.csv      Date,Time,Kind,Minutes (focus blocks earned, reward breaks taken; app only)
+//   RadTempo_Wellness.json  wellness modes, private rewards list, card tone (app only)
 //   RadTempo.ini            settings
 //
 // Rows are split on plain commas, exactly as the classic version did: every
@@ -24,6 +26,8 @@ const FILES = {
   adjust: 'RadTempo_IVUAdjust.csv',
   rewards: 'RadTempo_Rewards.csv',
   shifts: 'RadTempo_Shifts.csv',
+  focus: 'RadTempo_Focus.csv',
+  wellness: 'RadTempo_Wellness.json',
   ini: 'RadTempo.ini',
   dashboard: 'RadTempo_Dashboard.html',
 };

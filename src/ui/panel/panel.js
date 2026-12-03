@@ -258,20 +258,187 @@
 
   V.rewards = (d) => {
     frame({ title: 'Rewards', sub: d.enabled ? `$${f2(d.perPoint)} a point · cap $${d.weekCap} a week` : 'Rewards are off', icon: 'gift', tone: 'good' });
+    const bar = (pct, cls = '') => `<div class="pbar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></div>`;
+    const wkPct = d.weekCap > 0 ? (d.weekEarned / d.weekCap) * 100 : 0;
+    // Scaled to the busiest week, never below a fifth of the cap, so a quiet
+    // stretch still shows bars; the cap is marked only when a week came near it.
+    const maxW = Math.max(...d.weeks.map((w) => w.raw), (d.weekCap || 0) / 5, 1);
+    const capPct = d.weekCap > 0 && d.weekCap <= maxW ? Math.round((d.weekCap / maxW) * 100) : 0;
+    const weeks = d.weeks
+      .map(
+        (w) => `<div class="wk ${w.now ? 'now' : ''}" title="Week of ${esc(w.label)}: ${money(w.earned)}${w.raw - w.earned > 0.005 ? ` (${money(w.raw - w.earned)} over the cap)` : ''}">
+          <div class="wcol"><i style="height:${Math.round((w.earned / maxW) * 100)}%"></i>${w.raw - w.earned > 0.005 ? `<b style="height:${Math.round(((w.raw - w.earned) / maxW) * 100)}%"></b>` : ''}${capPct ? `<u style="bottom:${capPct}%"></u>` : ''}</div>
+          <span class="wv">${w.earned >= 1 ? '$' + Math.round(w.earned) : w.earned > 0 ? money(w.earned) : '–'}</span><span class="wl">${esc(w.label)}</span></div>`
+      )
+      .join('');
+    const pts = (n) => `${Math.round(n)} pts`;
     body(`
-      <div class="cards">
-        <div class="kpi green"><div class="l">Bank</div><div class="v">${money(d.balance)}</div><div class="s">${money(d.earned)} earned · ${money(d.cashed)} out</div></div>
-        <div class="kpi amber"><div class="l">Today</div><div class="v">${money(d.todayDollars)}</div><div class="s">${Math.round(d.todayPts)} points</div></div>
+      <div class="vault2">
+        <div><div class="l">In the bank</div><div class="v">${money(d.balance)}</div><div class="s">${money(d.earned)} earned · ${money(d.cashed)} taken out</div></div>
+        <div class="side">
+          ${d.saving ? `<div class="l">Saving for</div><div class="sv"><b>${esc(d.saving.name)}</b><span>${money(Math.min(d.balance, d.saving.amount))} of ${money(d.saving.amount)}</span></div>${bar(d.saving.pct, 'good')}` : `<button class="btn small" id="sav">${icon('star')}Save up for something…</button>`}
+          <div class="l" style="margin-top:10px">This week</div><div class="sv"><b>${money(d.weekEarned)}</b><span>of the ${money(d.weekCap)} cap</span></div>${bar(wkPct)}
+        </div>
       </div>
-      <div class="row"><span class="k">Under par today</span><span class="v">${d.wins} of ${d.bets}</span></div>
-      <div class="row"><span class="k">Best run today</span><span class="v">${d.best}</span></div>
-      <div class="row"><span class="k">Goal rungs cleared</span><span class="v">${d.rung} at ${f1(d.ivu)} IVU</span></div>
-      <div class="note">A par win pays a flat amount and streaks pay a bonus; a loss costs nothing. Rungs pay more each step, scaled by how focused the day was.</div>`);
+      <div class="sect">Today · ${money(d.todayDollars)}</div>
+      <div class="row"><span class="k">Under par ${d.wins} of ${d.bets}${d.best >= 2 ? `, best run ${d.best}` : ''}</span><span class="v">${pts(d.parPts)}</span></div>
+      <div class="row"><span class="k">Goal rung ${d.rung} at ${f1(d.ivu)} IVU, × ${f2(d.focusMul)} focus</span><span class="v">${pts(d.goalPts)}</span></div>
+      ${d.blockPts > 0 ? `<div class="row"><span class="k">Focus blocks ${d.blocks} × ${d.blockPts}</span><span class="v">${pts(d.focusPts)}</span></div>` : ''}
+      <div class="row total"><span class="k">Today</span><span class="v">${pts(d.todayPts)} = ${money(d.todayDollars)}</span></div>
+      <div class="sect">Last six weeks</div>
+      <div class="weeks">${weeks}</div>
+      ${d.recentCash.length ? `<div class="sect">Taken out</div>${d.recentCash.map((c) => `<div class="row"><span class="k">${esc(c.d)} · ${esc(c.n || 'gift card')}</span><span class="v">${money(c.a)}</span></div>`).join('')}` : ''}
+      <div class="note">A par win pays a flat amount and streaks pay a bonus; a loss costs nothing. Rungs pay more each step, scaled by how focused the day was. A focus block pays flat too: it is about the gaps between studies, never how fast they were read.${d.capped > 0.005 ? ` The weekly cap has trimmed ${money(d.capped)} so far.` : ''}</div>`);
+    const sv = $('sav');
+    if (sv) sv.onclick = () => rt.send('m:pick', 'reward:saving');
     footer([
       { label: 'Gift card page', icon: 'globe', onClick: () => act('openStore') },
+      { label: d.saving ? 'Saving for…' : '', icon: d.saving ? 'star' : '', onClick: () => rt.send('m:pick', 'reward:saving') },
       '|',
       { label: 'Close', onClick: () => close() },
       { label: 'Cash out…', kind: 'primary', icon: 'gift', onClick: () => rt.invoke('p:do', 'rewards', 'close', { restore: false }).then(() => rt.send('m:pick', 'reward:cashout')) },
+    ].filter((b) => b === '|' || b.label));
+  };
+
+  V.saving = (d) => {
+    frame({ title: 'Saving for', sub: 'Something the bank is saving up for', icon: 'star', tone: 'good' });
+    body(`
+      <div class="field"><label for="sn">What</label><input id="sn" class="inp" maxlength="40" placeholder="e.g. new headphones" value="${esc(d.saving ? d.saving.name : '')}"></div>
+      <div class="field"><label for="sa">It costs ($)</label><input id="sa" class="inp" inputmode="decimal" value="${d.saving ? esc(d.saving.amount) : ''}"></div>
+      <div class="err" id="err"></div>
+      <div class="note">Shown with a progress bar against the bank in Rewards and on the dashboard. Buying it stays your move.</div>`);
+    $('sn').focus();
+    const save = async (clear) => {
+      const r = await act('saving', clear ? { name: '', amount: 0 } : { name: $('sn').value, amount: parseFloat($('sa').value) });
+      if (r && r.error) $('err').textContent = r.error;
+    };
+    footer([
+      ...(d.saving ? [{ label: 'Clear', onClick: () => save(true) }] : []),
+      '|',
+      { label: 'Cancel', onClick: () => close() },
+      { label: 'Save', kind: 'primary', icon: 'check', onClick: () => save(false) },
+    ]);
+  };
+
+  // ------------------------------------------------------------ wellness
+
+  let wellTab = 'Mode';
+  V.wellness = (d) => {
+    frame({ title: 'Wellness', sub: 'Modes, your rewards and what the card says', icon: 'heart', tone: 'violet' });
+    const tabs = `<div class="tabs">${['Mode', 'Rewards', 'Card']
+      .map((t) => `<button data-t="${t}" class="${t === wellTab ? 'on' : ''}">${t}</button>`)
+      .join('')}</div>`;
+    const cur = d.modes.find((m) => m.id === d.mode) || d.modes[0];
+    let inner = '';
+    if (wellTab === 'Mode') {
+      const tiles = d.modes
+        .map(
+          (m) => `<button class="mtile ${m.id === d.mode ? 'on' : ''}" data-m="${esc(m.id)}"><b>${esc(m.name)}${m.builtin ? '' : ' <span class="tag">YOURS</span>'}</b><span>${esc(m.blurb)}</span></button>`
+        )
+        .join('');
+      const relevant = d.fields.filter((f) => !f.focus || cur.blockMin > 0 || !cur.builtin);
+      let det = '';
+      if (cur.builtin) {
+        det = relevant
+          .filter((f) => !(f.key === 'eyesSec' && !(cur.eyesMin > 0)))
+          .map((f) => `<div class="row"><span class="k">${esc(f.label)}</span><span class="v">${cur[f.key] === 0 && f.zero ? esc(f.zero) : `${cur[f.key]} ${esc(f.unit)}`}</span></div>`)
+          .join('');
+        if (cur.id === 'easy')
+          det += `<div class="chips">${[60, 90].map((m) => `<button class="chip ${d.easyMin === m ? 'on' : ''}" data-easy="${m}">Nudge after ${m} min</button>`).join('')}</div>`;
+      } else {
+        det =
+          `<div class="set"><div class="lbl">Name</div><div class="ctl"><input class="inp" id="mname" maxlength="40" value="${esc(cur.name)}"></div></div>` +
+          d.fields
+            .map(
+              (f) => `<div class="set" data-f="${f.key}"><div class="lbl">${esc(f.label)}</div><div class="ctl"><input class="inp num" inputmode="numeric" value="${cur[f.key]}"><span class="unit">${esc(f.unit)}</span></div>${f.zero ? `<div class="help">0 = ${esc(f.zero)}. ${f.min} to ${f.max}.</div>` : `<div class="help">${f.min} to ${f.max}.</div>`}</div>`
+            )
+            .join('');
+      }
+      inner = `
+        <div class="mtiles">${tiles}</div>
+        <div class="sect" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(cur.name)}${cur.builtin ? ' · built in' : ' · your own'}</span>
+          ${cur.builtin ? `<button class="btn small" id="mcopy">${icon('copy')}Copy to make it mine</button>` : `<button class="btn small" id="mexp">${icon('download')}Export…</button><button class="btn small" id="mdel">${icon('close')}Delete</button>`}</div>
+        ${det}
+        <div class="err" id="err">${esc(d.error || '')}</div>
+        <div class="note">A break is ${d.breakMin} min away from the keyboard and mouse (Settings › Wellness); only a break clears the strain clock. In a focus block, time inside a study is never judged: only the gaps between studies count.</div>`;
+    } else if (wellTab === 'Rewards') {
+      const rows = (d.rewards.length ? d.rewards : [])
+        .map(
+          (r, i) => `<div class="rw" data-i="${i}"><input class="inp lab" maxlength="40" value="${esc(r.label)}" placeholder="e.g. Crossword"><input class="inp num min" inputmode="numeric" value="${r.min}"><span class="unit">min</span><button class="x2" data-del="${i}" title="Remove">${icon('close')}</button></div>`
+        )
+        .join('');
+      inner = `
+        <p class="lead">What you do with a reward break you earned in a focus block: an instrument, a language, a walk. When a block is done the card offers these.</p>
+        <div class="rws">${rows || '<div class="muted" style="padding:8px 0">No rewards yet: the card offers one plain break of the mode\'s length.</div>'}</div>
+        <button class="btn small" id="radd">${icon('plus')}Add a reward</button>
+        <div class="set" style="margin-top:10px"><div class="lbl">Show my reward names on screen</div><div class="ctl"><button class="tg ${d.showLabel ? 'on' : ''}" id="rlab"></button></div>
+          <div class="help">Off (the default): the card and the timer only say "Reward time" and the minutes, so nobody reading over your shoulder sees what it is. The log keeps only that a reward break was taken, never which.</div></div>
+        <div class="set"><div class="lbl">Chime when a reward break is over</div><div class="ctl"><button class="tg ${d.chime ? 'on' : ''}" id="rchime"></button></div>
+          <div class="help">A soft two-note sound, so you hear it from across the room.</div></div>`;
+    } else {
+      inner = `
+        <div class="sect">Tone</div>
+        <div class="tones">${d.tones.map((t) => `<button class="mtile ${t.id === d.tone ? 'on' : ''}" data-tone="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.blurb)}</span></button>`).join('')}</div>
+        <div class="muted" style="font-size:11.5px;margin:6px 0 4px">${d.lineCount} lines in rotation. None repeats until every one has been shown.</div>
+        <div class="sect">Your own lines</div>
+        <div class="help muted" style="font-size:11.5px;margin-bottom:6px">One per line. "Title | what to do" or just a sentence. They join every tone.</div>
+        <textarea id="own" class="inp" style="height:110px;width:100%;box-sizing:border-box;font-family:inherit;font-size:13px" spellcheck="true" placeholder="Shoulders | Drop them. Lower. There you go.">${esc(d.ownLines)}</textarea>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn small" id="osave">${icon('check')}Save my lines</button><span class="saved" id="osaved" hidden>saved</span></div>
+        <div class="sect">Try it</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-pv="nudge">${icon('bell')}A break nudge</button><button class="btn small" data-pv="eyes">${icon('eye')}Look far</button><button class="btn small" data-pv="reward">${icon('gift')}A reward</button></div>`;
+    }
+    body(tabs + inner);
+    const B = $('body');
+    const redo = (r) => r && typeof r === 'object' && V.wellness(r);
+    B.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => {
+      wellTab = b.dataset.t;
+      V.wellness(d);
+    }));
+    B.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => redo(await act('wellMode', { id: b.dataset.m }))));
+    B.querySelectorAll('[data-easy]').forEach((b) => (b.onclick = async () => redo(await act('wellEasy', { min: +b.dataset.easy }))));
+    const on = (id, fn) => $(id) && ($(id).onclick = fn);
+    on('mcopy', async () => redo(await act('wellCopy', { id: cur.id })));
+    on('mexp', async () => redo(await act('wellExport', { id: cur.id })));
+    on('mdel', async () => redo(await act('wellDelete', { id: cur.id })));
+    if (!cur.builtin && wellTab === 'Mode') {
+      const saveMode = async () => {
+        const m = { id: cur.id, name: $('mname').value };
+        B.querySelectorAll('.set[data-f]').forEach((row) => (m[row.dataset.f] = Number(row.querySelector('input').value)));
+        redo(await act('wellSave', { mode: m }));
+      };
+      B.querySelectorAll('.set input').forEach((i) => i.addEventListener('change', saveMode));
+    }
+    // rewards
+    const readRewards = () => [...B.querySelectorAll('.rw')].map((r) => ({ label: r.querySelector('.lab').value, min: Number(r.querySelector('.min').value) }));
+    const saveRewards = async (list) => redo(await act('wellRewards', { rewards: list }));
+    B.querySelectorAll('.rw input').forEach((i) => i.addEventListener('change', () => saveRewards(readRewards())));
+    B.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => saveRewards(readRewards().filter((_, i) => i !== +b.dataset.del))));
+    on('radd', () => {
+      const host = B.querySelector('.rws');
+      if (!host.querySelector('.rw')) host.innerHTML = '';
+      const i = host.children.length;
+      host.insertAdjacentHTML('beforeend', `<div class="rw" data-i="${i}"><input class="inp lab" maxlength="40" placeholder="e.g. Crossword"><input class="inp num min" inputmode="numeric" value="10"><span class="unit">min</span></div>`);
+      const row = host.lastElementChild;
+      row.querySelectorAll('input').forEach((x) => x.addEventListener('change', () => saveRewards(readRewards())));
+      row.querySelector('.lab').focus();
+      fit();
+    });
+    on('rlab', async () => redo(await act('wellRewards', { showLabel: !d.showLabel })));
+    on('rchime', async () => redo(await act('wellRewards', { chime: !d.chime })));
+    // card
+    B.querySelectorAll('[data-tone]').forEach((b) => (b.onclick = async () => redo(await act('wellCard', { tone: b.dataset.tone }))));
+    on('osave', async () => {
+      const r = await act('wellCard', { ownLines: $('own').value });
+      d.ownLines = r.ownLines;
+      d.lineCount = r.lineCount;
+      $('osaved').hidden = false;
+      setTimeout(() => $('osaved') && ($('osaved').hidden = true), 1400);
+    });
+    B.querySelectorAll('[data-pv]').forEach((b) => (b.onclick = () => act('wellPreview', { kind: b.dataset.pv })));
+    footer([
+      ...(wellTab === 'Mode' ? [{ label: 'Import a mode…', icon: 'download', onClick: async () => redo(await act('wellImport')) }] : []),
+      '|',
+      { label: 'Done', kind: 'primary', onClick: () => close() },
     ]);
   };
 

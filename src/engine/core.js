@@ -101,7 +101,41 @@ function createCore(deps) {
   let stats = shiftStats([], shifts);
   let tickTimer = null;
 
-  const wellness = createWellness({ cfg, idleMs, now, onCard: (ev, view) => onWellness(ev, view) });
+  let focusLog = []; // RadTempo_Focus.csv: focus blocks earned, reward breaks taken
+  const wellness = createWellness({
+    cfg,
+    idleMs,
+    now,
+    onCard: (ev, view) => onWellness(ev, view),
+    studyRunning: () => s.running,
+    prefsStore: {
+      load: () => {
+        const t = store.readLines('wellness');
+        if (!t) return null;
+        try {
+          return JSON.parse(t.join('\n'));
+        } catch (_) {
+          return null;
+        }
+      },
+      save: (p) => {
+        try {
+          store.write('wellness', JSON.stringify(p, null, 1) + '\n');
+        } catch (_) {}
+      },
+    },
+    // The log keeps that a block was earned or a reward taken, never which
+    // reward: the rewards list is private.
+    onLog: (kind, min) => {
+      const d = new Date(now());
+      try {
+        store.append('focus', 'Date,Time,Kind,Minutes', `${U.mdy(d)},${U.pad2(d.getHours())}:${U.pad2(d.getMinutes())},${kind},${Math.round(min)}`);
+      } catch (_) {}
+      loadFocus();
+      changed();
+    },
+    onNote: (text) => notify(text, 6000, 'info'),
+  });
 
   const today = () => U.mdy(new Date(now()));
   const rows = () => store.logRows();
@@ -120,6 +154,9 @@ function createCore(deps) {
   }
   function loadCashouts() {
     cashed = A.parseCashouts(store.readLines('rewards')).reduce((a, c) => a + c.a, 0);
+  }
+  function loadFocus() {
+    focusLog = A.parseFocus(store.readLines('focus'));
   }
   function loadShiftCache() {
     shifts.loadCache(store.readLines('shifts') || []);
@@ -147,7 +184,9 @@ function createCore(deps) {
     loadGoals();
     loadAdjust();
     loadCashouts();
+    loadFocus();
     loadShiftCache();
+    wellness.reload();
     store.invalidate();
     recountToday();
     refreshStats();
@@ -754,16 +793,41 @@ function createCore(deps) {
     return { bets, wins, best };
   }
 
+  const focusBlocks = () => A.focusByDate(focusLog, 'block');
+
   function rewardInfo() {
     const p = todayPar();
     const rung = A.goalCredits(s.today.ivu, cfg.goalBase, cfg.goalStep);
-    const pts = A.rewardPoints(p.wins, p.bets, p.best, rung, cfg);
-    const earned = A.rewardEarnedTotal(rows(), cfg);
+    const blocks = focusBlocks().get(today()) || 0;
+    const focusPts = (cfg.rewardBlockPts || 0) * blocks;
+    const parPts = A.rewardPoints(p.wins, p.bets, p.best, 0, cfg);
+    const pts = A.rewardPoints(p.wins, p.bets, p.best, rung, cfg) + focusPts;
+    const led = A.rewardLedger(rows(), cfg, focusBlocks());
+    const earned = led.total;
     const balance = Math.max(0, U.ahkRound((earned - cashed) * 100) / 100);
+    const wk = U.isoWeekKey(new Date(now()));
+    const thisWeek = led.weeks.get(wk) || { earned: 0, raw: 0 };
+    // The last six ISO weeks, oldest first, including empty ones.
+    const weeks = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = U.addDays(new Date(now()), -7 * i);
+      const k = U.isoWeekKey(d);
+      const w = led.weeks.get(k) || { earned: 0, raw: 0 };
+      const mon = U.addDays(d, -((d.getDay() + 6) % 7));
+      weeks.push({ key: k, label: `${mon.getMonth() + 1}/${mon.getDate()}`, earned: U.ahkRound(w.earned * 100) / 100, raw: U.ahkRound(w.raw * 100) / 100, now: k === wk });
+    }
+    const cash = A.parseCashouts(store.readLines('rewards'));
+    const winRate = p.bets > 0 ? p.wins / p.bets : 0;
     return {
       enabled: cfg.rewardEnabled,
       todayPts: pts,
       todayDollars: A.rewardDollars(pts, cfg),
+      parPts,
+      goalPts: pts - parPts - focusPts,
+      focusMul: 0.75 + 0.5 * winRate,
+      focusPts,
+      blocks,
+      blockPts: cfg.rewardBlockPts || 0,
       wins: p.wins,
       bets: p.bets,
       best: p.best,
@@ -772,13 +836,34 @@ function createCore(deps) {
       earned,
       cashed,
       balance,
+      capped: led.capped,
+      weekEarned: U.ahkRound(thisWeek.earned * 100) / 100,
+      weeks,
       perPoint: cfg.rewardPerPoint,
       weekCap: cfg.rewardWeekCap,
       storeUrl: cfg.rewardStoreUrl,
       start: cfg.rewardStart,
+      saving: cfg.rewardGoalName && cfg.rewardGoalAmt > 0 ? { name: cfg.rewardGoalName, amount: cfg.rewardGoalAmt, pct: Math.min(100, Math.round((balance / cfg.rewardGoalAmt) * 100)) } : null,
+      recentCash: cash.slice(-3).reverse(),
       sample: A.rewardDollars(A.rewardPoints(25, 30, 10, 2, cfg), cfg),
     };
   }
+
+  function setSaving(name, amount) {
+    const n = String(name || '').replace(/[\r\n]/g, ' ').trim().slice(0, 40);
+    const a = Number(amount);
+    cfg.rewardGoalName = n;
+    cfg.rewardGoalAmt = n && a > 0 ? a : 0;
+    settings.save('RewardGoalName', cfg.rewardGoalName);
+    settings.save('RewardGoalAmount', cfg.rewardGoalAmt);
+  }
+
+  // Focus blocks and reward breaks for the dashboard: ISO date, kind, minutes.
+  const focusEntries = () =>
+    focusLog.map((e) => {
+      const d = U.parseMdy(e.date);
+      return { d: d ? U.isoDate(d) : e.date, t: e.time, k: e.kind === 'block' ? 'b' : 'r', m: e.min };
+    });
 
   function cashOut(amount, note = 'gift card') {
     const info = rewardInfo();
@@ -976,6 +1061,7 @@ function createCore(deps) {
       actIdleSec: Math.round(cfg.actIdleMs / 1000),
       wellnessMinutes: cfg.wellnessMinutes,
       examManual: s.examManual,
+      well: wellness.widgetView(),
     };
     if (!s.running) {
       v.phase = s.signed ? 'signed' : 'idle';
@@ -1123,6 +1209,8 @@ function createCore(deps) {
     calibApply,
     calibClear,
     rewardInfo,
+    setSaving,
+    focusEntries,
     cashOut,
     setRewardRate,
     restartBank,

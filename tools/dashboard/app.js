@@ -278,6 +278,11 @@ var CALLRE=/\b12\s*a(?:m)?\s*[-\u2013]\s*7\s*a(?:m)?\b/i;
 function isCall(raw,rows){if(HASSH&&SHIFTS[raw]&&CALLRE.test(SHIFTS[raw]))return true;
 return (rows||[]).some(function(d){return CALLRE.test(d.shift||'');});}
 var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+/* Focus blocks earned and reward breaks taken (app only; the classic has no
+   focus log, so both are empty there). Keyed by ISO date. */
+var FOC=(typeof FOCUS!=='undefined'&&FOCUS)?FOCUS:[];
+var FB={},FR={};
+FOC.forEach(function(e){if(e.k==='b')FB[e.d]=(FB[e.d]||0)+1;else if(e.k==='r')FR[e.d]=(FR[e.d]||0)+1;});
 function renderCalendar(){
 var byDay={};D.forEach(function(d){(byDay[d.date]=byDay[d.date]||[]).push(d);});
 var days=Object.keys(byDay).sort(),tot={};
@@ -289,23 +294,29 @@ var bin=function(v){return v<=0?0:v<=c1?1:v<=c2?2:v<=c3?3:4;};
 var r0=function(v){return Math.round(v);};
 el('calLeg').innerHTML='<span>IVU per day:</span><span><i style="background:#184f95"></i>up to '+r0(c1)+'</span>'+
 '<span><i style="background:#2a78d6"></i>'+r0(c1)+'&ndash;'+r0(c2)+'</span><span><i style="background:#5598e7"></i>'+r0(c2)+'&ndash;'+r0(c3)+'</span>'+
-'<span><i style="background:#9ec5f4"></i>over '+r0(c3)+'</span><span>&#9790; on call (12a&ndash;7a)</span>';
+'<span><i style="background:#9ec5f4"></i>over '+r0(c3)+'</span><span>&#9790; on call (12a&ndash;7a)</span>'+
+(FOC.length?'<span>&#9670; focus block earned</span>':'');
+/* this week's focus: blocks earned and reward breaks taken, Monday on */
+var fcal=el('calFocus');
+if(fcal){if(!FOC.length){fcal.innerHTML='';}else{var mon0=new Date();mon0.setDate(mon0.getDate()-((mon0.getDay()+6)%7));
+var mk0=ymd(mon0),wb=0,wr=0;FOC.forEach(function(e){if(e.d>=mk0){if(e.k==='b')wb++;else wr++;}});
+fcal.innerHTML='This week: <b>'+wb+'</b> focus '+(wb===1?'block':'blocks')+' earned &middot; <b>'+wr+'</b> reward '+(wr===1?'break':'breaks')+' taken.';}}
 /* months: from the first logged month to this month, newest first */
 var first=days[0]?new Date(+days[0].slice(0,4),+days[0].slice(5,7)-1,1):new Date(),now=new Date();
 var mons=[];for(var m=new Date(first);m<=new Date(now.getFullYear(),now.getMonth(),1);m=new Date(m.getFullYear(),m.getMonth()+1,1))mons.push(m);
-var stats=mons.map(function(m){var y=m.getFullYear(),mo=m.getMonth(),ivu=0,n=0,wd=0,calls=0,callIvu=0;
+var stats=mons.map(function(m){var y=m.getFullYear(),mo=m.getMonth(),ivu=0,n=0,wd=0,calls=0,callIvu=0,fb=0,fr=0;
 var last=new Date(y,mo+1,0).getDate();
 for(var d=1;d<=last;d++){var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'),raw=(mo+1)+'/'+d+'/'+y;
 var rows=byDay[k]||[],v=tot[k]||0,c=isCall(raw,rows);
-if(v>0){ivu+=v;wd++;}n+=rows.length;if(c&&rows.length){calls++;callIvu+=v;}}
-return{m:m,ivu:ivu,n:n,wd:wd,calls:calls,callIvu:callIvu,per:wd?ivu/wd:0};});
+if(v>0){ivu+=v;wd++;}n+=rows.length;if(c&&rows.length){calls++;callIvu+=v;}fb+=FB[k]||0;fr+=FR[k]||0;}
+return{m:m,ivu:ivu,n:n,wd:wd,calls:calls,callIvu:callIvu,per:wd?ivu/wd:0,fb:fb,fr:fr};});
 /* month strip: total and change against the month before */
 var thisM=new Date(now.getFullYear(),now.getMonth(),1).getTime();
 var ch=function(cur,prev){if(cur.m.getTime()===thisM)return '<span class="eq">so far this month</span>';if(!prev||!prev.ivu)return '<span class="eq">first month</span>';
 var p=Math.round((cur.ivu-prev.ivu)/prev.ivu*100);
 return p>0?'<span class="up">&#9650; '+p+'% vs '+MONTHS[prev.m.getMonth()].slice(0,3)+'</span>':p<0?'<span class="dn">&#9660; '+(-p)+'% vs '+MONTHS[prev.m.getMonth()].slice(0,3)+'</span>':'<span class="eq">same as '+MONTHS[prev.m.getMonth()].slice(0,3)+'</span>';};
 el('mStrip').innerHTML=stats.map(function(s,i){return '<div class="mChip">'+MONTHS[s.m.getMonth()].slice(0,3)+' '+s.m.getFullYear()+
-'<b>'+r0(s.ivu)+' IVU</b>'+ch(s,stats[i-1])+'<div style="font-size:11px;color:var(--mut)">'+s.wd+' days &middot; '+r0(s.per)+'/day'+(s.calls?' &middot; &#9790; '+s.calls:'')+'</div></div>';}).reverse().join('');
+'<b>'+r0(s.ivu)+' IVU</b>'+ch(s,stats[i-1])+'<div style="font-size:11px;color:var(--mut)">'+s.wd+' days &middot; '+r0(s.per)+'/day'+(s.calls?' &middot; &#9790; '+s.calls:'')+(s.fb?' &middot; &#9670; '+s.fb:'')+'</div></div>';}).reverse().join('');
 mk('chMon',{type:'bar',data:{labels:stats.map(function(s){return MONTHS[s.m.getMonth()].slice(0,3)+' '+String(s.m.getFullYear()).slice(2);}),
 datasets:[{label:'IVU',data:stats.map(function(s){return Math.round(s.ivu*10)/10;}),backgroundColor:'#3987e5',...BAR}]},
 options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:function(c){var s=stats[c.dataIndex];
@@ -315,14 +326,17 @@ scales:{y:ax('IVU'),x:axX()}}});
 var todayK=ymd(now),DN=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 el('calMonths').innerHTML='<div class="calGrid">'+stats.slice().reverse().map(function(s){var y=s.m.getFullYear(),mo=s.m.getMonth();
 var lead=(new Date(y,mo,1).getDay()+6)%7,last=new Date(y,mo+1,0).getDate(),h='';
-for(var i=0;i<lead;i++)h+='<div class="cd b0"></div>';
+for(var i=0;i<lead;i++)h+='<div class="cday b0"></div>';
 for(var d=1;d<=last;d++){var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'),raw=(mo+1)+'/'+d+'/'+y;
 var rows=byDay[k]||[],v=tot[k]||0,c=isCall(raw,rows),fut=k>todayK;
-var tip=DN[(lead+d-1)%7]+' '+raw+(v>0?': '+(Math.round(v*10)/10)+' IVU, '+rows.length+' studies':fut?'':': no reading')+(c?' · on call (12a–7a)':'');
-h+='<div class="cd b'+bin(v)+(c?' call':'')+(k===todayK?' td':'')+(fut?' fut':'')+'" title="'+esc(tip)+'"><span class="n">'+d+'</span>'+
-(c?'<span class="mn" aria-label="on call">&#9790;</span>':'')+(v>0?'<span class="v">'+r0(v)+'</span>':'')+'</div>';}
+var fbN=FB[k]||0;
+var tip=DN[(lead+d-1)%7]+' '+raw+(v>0?': '+(Math.round(v*10)/10)+' IVU, '+rows.length+' studies':fut?'':': no reading')+(c?' \u00b7 on call (12a\u20137a)':'')+
+(fbN?' \u00b7 '+fbN+' focus '+(fbN===1?'block':'blocks'):'')+(FR[k]?' \u00b7 '+FR[k]+' reward '+(FR[k]===1?'break':'breaks'):'');
+h+='<div class="cday b'+bin(v)+(c?' call':'')+(k===todayK?' td':'')+(fut?' fut':'')+'" title="'+esc(tip)+'"><span class="n">'+d+'</span>'+
+(c?'<span class="mn" aria-label="on call">&#9790;</span>':'')+(v>0?'<span class="v">'+r0(v)+'</span>':'')+
+(fbN?'<span class="fb" aria-label="focus blocks">&#9670;'+(fbN>1?fbN:'')+'</span>':'')+'</div>';}
 return '<div class="bx mon"><h3>'+MONTHS[mo]+' '+y+'</h3><div class="msub">'+r0(s.ivu)+' IVU &middot; '+s.wd+' days &middot; '+r0(s.per)+'/day'+
-(s.calls?' &middot; &#9790; '+s.calls+' on call':'')+'</div><div class="wk">'+DN.map(function(x){return '<div class="dh">'+x.slice(0,2)+'</div>';}).join('')+h+'</div></div>';}).join('')+'</div>';}
+(s.calls?' &middot; &#9790; '+s.calls+' on call':'')+(s.fb?' &middot; &#9670; '+s.fb+' focus '+(s.fb===1?'block':'blocks'):'')+(s.fr?' &middot; '+s.fr+' reward '+(s.fr===1?'break':'breaks'):'')+'</div><div class="wk">'+DN.map(function(x){return '<div class="dh">'+x.slice(0,2)+'</div>';}).join('')+h+'</div></div>';}).join('')+'</div>';}
 /* ---------------- TODAY ---------------- */
 function renderToday(DH,shArr,BK,modRows){
 var tr=V.filter(function(d){return d.date===TODAY;});
@@ -890,8 +904,10 @@ if(x.act<=x.par){wins++;run++;if(run>best)best=run;}else run=0;});
 var ivu=sumIvu(dd);
 var rungs=credits(ivu);
 var p=rwPoints(wins,bets,best,rungs);
+/* a focus block pays a flat RW.block points (rewardLedger() in the app) */
+var fb=FB[dt]||0,fp=(+RW.block||0)*fb;
 out.push({dt:dt,dy:dd[0].day,bets:bets,wins:wins,best:best,ivu:r1(ivu),rungs:rungs,
-par:p.par,goalP:p.goal*p.mul,mul:p.mul,pts:p.total,usd:p.total*RW.per});});
+par:p.par,goalP:p.goal*p.mul,mul:p.mul,fb:fb,focP:fp,pts:p.total+fp,usd:(p.total+fp)*RW.per});});
 return out;}
 /* ISO-week key, so the weekly cap lands in the same buckets the .ahk uses. */
 function isoWeek(iso){var p=iso.split('-'),d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));
@@ -923,6 +939,10 @@ var side='Cash out from <b>Tray &rarr; Rewards &rarr; Cash Out</b>. It records t
 if(RW.start)side+='<br><br>Counting from <b>'+esc(RW.start)+'</b>. Anything logged before that '+
 'does not pay &mdash; reset the start date from <b>Rewards &rarr; Start the Bank Today</b>.';
 side+='<br><br>This week: <b>'+usd2(wkNow)+'</b> of the '+usd2(RW.cap)+' cap.';
+if(RW.save&&+RW.save.a>0){var sp=Math.min(100,Math.round(bal/RW.save.a*100));
+side+='<br><br>Saving for <b>'+esc(RW.save.n)+'</b>: '+usd2(Math.min(bal,RW.save.a))+' of '+usd2(+RW.save.a)+
+' <span style="display:inline-block;vertical-align:middle;width:90px;height:6px;border-radius:6px;background:#0c0c1e;overflow:hidden;margin-left:6px">'+
+'<i style="display:block;height:100%;width:'+sp+'%;background:#6fe0b0"></i></span> '+sp+'%';}
 if(capped>0.005)side+=' Lifetime, <b>'+usd2(capped)+'</b> was trimmed by that cap.';
 el('bkSide').innerHTML=side;
 /* today */
@@ -953,6 +973,8 @@ Math.round(f.par)+' pts');
 fh2+=row('','<b>Goal</b> — rung '+f.rungs+' of the ladder, '+RW.rung+
 '&times;n(n+1)/2 so each rung pays more than the last.',
 Math.round(f.rungs>0?RW.rung*f.rungs*(f.rungs+1)/2:0)+' pts');
+if(+RW.block>0)fh2+=row('','<b>Focus blocks</b> &mdash; '+f.fb+' earned, '+RW.block+' points each. Flat: a block is about the gaps '+
+'between studies, never how fast they were read.',Math.round(f.focP)+' pts');
 fh2+=row('mul','<b>Focus multiplier</b> — your under-par rate, '+
 (f.bets?Math.round(f.wins/f.bets*100):0)+'%. Scales the goal half only.',
 '&times;'+(Math.round(f.mul*100)/100));
@@ -972,16 +994,18 @@ datasets:[
 {label:'Par',data:last.map(function(r){return Math.round(r.par*RW.per*100)/100;}),
 backgroundColor:SPAL[2],...STACK},
 {label:'Goal',data:last.map(function(r){return Math.round(r.goalP*RW.per*100)/100;}),
-backgroundColor:SPAL[0],...STACK}]},
+backgroundColor:SPAL[0],...STACK}].concat(+RW.block>0&&last.some(function(r){return r.fb>0;})?[
+{label:'Focus blocks',data:last.map(function(r){return Math.round(r.focP*RW.per*100)/100;}),
+backgroundColor:SPAL[6],...STACK}]:[])},
 options:{plugins:{legend:LG,tooltip:{callbacks:{label:function(c){
 return c.dataset.label+' '+usd2(c.raw);},
 footer:function(items){var r=last[items[0].dataIndex];
 return usd2(r.paid===undefined?r.usd:r.paid)+' total · '+r.wins+'/'+r.bets+' under par · rung '+r.rungs;}}}},
 scales:{x:Object.assign(axX(),{stacked:true}),
 y:Object.assign(ax('dollars'),{stacked:true,ticks:{callback:function(v){return '$'+v;}}})}}});
-el('tvBank').innerHTML=tbl(['Date','Day','Under par','Best run','IVU','Rung','Mult','Points','Paid'],
+el('tvBank').innerHTML=tbl(['Date','Day','Under par','Best run','IVU','Rung','Mult','Focus blocks','Points','Paid'],
 rows.slice().reverse().map(function(r){return [r.dt,r.dy,r.wins+'/'+r.bets,r.best,r.ivu,r.rungs,
-'x'+(Math.round(r.mul*100)/100),Math.round(r.pts),usd2(r.paid===undefined?r.usd:r.paid)];}));
+'x'+(Math.round(r.mul*100)/100),r.fb,Math.round(r.pts),usd2(r.paid===undefined?r.usd:r.paid)];}));
 /* cash-out ledger */
 if(CASH.length){el('bxCash').style.display='';
 el('bkCash').innerHTML=tbl(['When','Amount','Note'],

@@ -1,0 +1,111 @@
+/* The wellness card: never takes focus, sits above the timer. */
+body { padding: 12px; }
+.card { position: relative; overflow: hidden; padding: 18px 18px 15px; opacity: 0; transform: translateY(10px) scale(.98);
+        transition: opacity .3s var(--ease), transform .3s var(--ease); }
+.card.on { opacity: 1; transform: none; }
+.card::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+                background: radial-gradient(90% 70% at 0% 0%, color-mix(in srgb, var(--c) 16%, transparent), transparent 70%); }
+.accent { position: absolute; left: 0; top: 0; right: 0; height: 3px; background: rgba(255,255,255,.06); }
+.accent i { display: block; height: 100%; background: var(--c); transition: width .4s var(--ease); }
+
+.main { position: relative; display: flex; gap: 16px; align-items: center; min-height: 104px; }
+.art { width: 104px; height: 104px; flex: none; border-radius: 22px; display: grid; place-items: center; color: var(--c);
+       background: color-mix(in srgb, var(--c) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 32%, transparent); }
+.art svg { width: 88px; height: 88px; overflow: visible; }
+.txt { min-width: 0; flex: 1; }
+.cat { font-size: 9.5px; font-weight: 700; letter-spacing: 1.3px; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title { font-size: 19px; font-weight: 750; color: var(--ink); margin-top: 4px; letter-spacing: -.3px; line-height: 1.2; }
+.body { font-size: 13px; line-height: 1.5; color: var(--ink2); margin-top: 7px; }
+.meter { position: relative; height: 6px; border-radius: 6px; background: rgba(255,255,255,.07); overflow: hidden; margin-top: 14px; }
+.meter i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #12b26a, #5fdca8); transition: width .3s linear; }
+.foot { font-size: 11px; color: var(--mut); margin-top: 7px; min-height: 15px; }
+.btns { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
+.btns button { flex: 1; min-width: 70px; height: 34px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 650; color: var(--ink2);
+               background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px var(--line); transition: background .15s, color .15s;
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btns button:hover { background: rgba(255,255,255,.12); color: var(--ink); }
+.btns button:first-child { background: color-mix(in srgb, var(--c) 26%, transparent); color: var(--ink); }
+
+/* the small "look far" card */
+.card.small { padding: 13px 15px 12px; }
+.card.small .main { min-height: 64px; gap: 13px; }
+.card.small .art { width: 64px; height: 64px; border-radius: 16px; }
+.card.small .art svg { width: 54px; height: 54px; }
+.card.small .title { font-size: 17px; margin-top: 2px; }
+.card.small .body { font-size: 12px; margin-top: 3px; }
+.card.small .meter { margin-top: 10px; height: 4px; }
+.card.small .meter i { background: var(--c); }
+.card.small .foot { display: none; }
+.card.small .btns { position: absolute; right: 14px; top: 11px; margin: 0; }
+.card.small .btns button { height: 24px; min-width: 0; padding: 0 10px; font-size: 11px; background: rgba(255,255,255,.06); color: var(--mut); }
+
+/* ------------------------------------------------------------ the drawings
+   Line art in the card's colour, lightly animated. Nothing loops faster
+   than a slow breath, and nothing moves at all for people who ask the OS
+   for reduced motion. */
+.art .ln { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.art .thin { stroke-width: 2.2; }
+.art .soft { fill: currentColor; fill-opacity: .16; }
+.art .solid { fill: currentColor; stroke: none; }
+.art .dim { opacity: .45; }
+.art g, .art path, .art circle, .art rect { transform-box: fill-box; }
+
+@keyframes lookfar { 0%, 18% { transform: translateX(-7px); } 42%, 62% { transform: translateX(7px); } 86%, 100% { transform: translateX(-7px); } }
+@keyframes blink { 0%, 88%, 100% { transform: scaleY(1); } 92% { transform: scaleY(.08); } }
+.a-eyes .iris { animation: lookfar 7s ease-in-out infinite; }
+.a-eyes .eye { transform-origin: 50% 50%; animation: blink 5.5s ease-in-out infinite; }
+
+@keyframes rise { 0% { transform: translateY(6px); opacity: .5; } 50% { transform: translateY(-3px); opacity: 1; } 100% { transform: translateY(6px); opacity: .5; } }
+@keyframes drift { from { transform: translateX(-10px); } to { transform: translateX(10px); } }
+.a-far .sun { animation: rise 8s ease-in-out infinite; }
+.a-far .bird { animation: drift 6s ease-in-out infinite alternate; }
+
+@keyframes tilt { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(13deg); } }
+.a-neck .head { transform-origin: 50% 100%; animation: tilt 6s ease-in-out infinite; }
+
+@keyframes fill { 0% { transform: scaleY(.25); } 60%, 100% { transform: scaleY(1); } }
+@keyframes bubble { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-34px); opacity: 0; } }
+.a-water .wat { transform-origin: 50% 100%; animation: fill 5s ease-in-out infinite alternate; }
+.a-water .b1 { animation: bubble 3s ease-in infinite; }
+.a-water .b2 { animation: bubble 3s ease-in 1.2s infinite; }
+.a-water .b3 { animation: bubble 3s ease-in 2.1s infinite; }
+
+/* in for 4, out for 6 */
+@keyframes breath { 0% { transform: scale(.5); } 40% { transform: scale(1); } 100% { transform: scale(.5); } }
+.a-breathe .lung { transform-origin: 50% 50%; animation: breath 10s ease-in-out infinite; }
+.a-breathe .ring2 { transform-origin: 50% 50%; animation: breath 10s ease-in-out .25s infinite; opacity: .5; }
+
+@keyframes reach { 0%, 100% { transform: rotate(0deg); } 45%, 60% { transform: rotate(-150deg); } }
+@keyframes reachR { 0%, 100% { transform: rotate(0deg); } 45%, 60% { transform: rotate(150deg); } }
+.a-move .armL { transform-origin: 100% 0%; animation: reach 5s ease-in-out infinite; }
+.a-move .armR { transform-origin: 0% 0%; animation: reachR 5s ease-in-out infinite; }
+
+@keyframes twinkle { 0%, 100% { transform: scale(.6) rotate(0deg); opacity: .45; } 50% { transform: scale(1) rotate(45deg); opacity: 1; } }
+@keyframes hop { 0%, 70%, 100% { transform: translateY(0) rotate(0); } 80% { transform: translateY(-9px) rotate(-6deg); } 90% { transform: translateY(-3px) rotate(3deg); } }
+.a-spark .st { transform-origin: 50% 50%; animation: twinkle 3.2s ease-in-out infinite; }
+.a-reward .lid { transform-origin: 50% 100%; animation: hop 2.8s ease-in-out infinite; }
+.a-reward .s1, .a-reward .s2, .a-reward .s3 { transform-origin: 50% 50%; animation: twinkle 2.4s ease-in-out infinite; }
+.a-reward .s2 { animation-delay: .8s; } .a-reward .s3 { animation-delay: 1.6s; }
+
+@keyframes sandTop { from { transform: scaleY(1); } to { transform: scaleY(.15); } }
+@keyframes sandBot { from { transform: scaleY(.15); } to { transform: scaleY(1); } }
+@keyframes trickle { to { stroke-dashoffset: -12; } }
+.a-hourglass .top { transform-origin: 50% 100%; animation: sandTop 9s linear infinite; }
+.a-hourglass .bot { transform-origin: 50% 100%; animation: sandBot 9s linear infinite; }
+.a-hourglass .flow { stroke-dasharray: 3 3; animation: trickle .6s linear infinite; }
+
+@keyframes ring { 0%, 50%, 100% { transform: rotate(0); } 10% { transform: rotate(16deg); } 20% { transform: rotate(-14deg); } 30% { transform: rotate(10deg); } 40% { transform: rotate(-6deg); } }
+.a-bell .bell { transform-origin: 50% 0%; animation: ring 2.6s ease-in-out infinite; }
+
+@keyframes draw { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
+.a-done .tick { stroke-dasharray: 60; animation: draw .7s var(--ease) .1s both; }
+
+@keyframes pulse { 0%, 100% { transform: scale(.9); opacity: .55; } 50% { transform: scale(1); opacity: 1; } }
+.a-focus .r1 { transform-origin: 50% 50%; animation: pulse 3s ease-in-out infinite; }
+.a-focus .r2 { transform-origin: 50% 50%; animation: pulse 3s ease-in-out .5s infinite; }
+@keyframes sweep { 0%, 100% { transform: rotate(-60deg); } 50% { transform: rotate(40deg); } }
+.a-gauge .needle { transform-origin: 50% 100%; animation: sweep 6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .art * { animation: none !important; }
+}

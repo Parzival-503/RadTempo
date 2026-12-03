@@ -205,9 +205,11 @@ function rewardPoints(wins, bets, bestStreak, rungs, cfg) {
 
 const rewardDollars = (pts, cfg) => ahkRound(pts * cfg.rewardPerPoint * 100) / 100;
 
-// Lifetime dollars earned from the log, the weekly cap applied per ISO week,
-// counting only from the day the bank opened.
-function rewardEarnedTotal(rows, cfg) {
+// Every paying day from the log, the weekly cap applied per ISO week,
+// counting only from the day the bank opened. focus = Map(M/D/YYYY -> focus
+// blocks earned that day): each pays a flat cfg.rewardBlockPts, never scaled
+// (a block is about the gaps between studies, not how fast they were read).
+function rewardLedger(rows, cfg, focus) {
   const dates = [];
   const by = new Map();
   for (const c of rows) {
@@ -232,21 +234,57 @@ function rewardEarnedTotal(rows, cfg) {
       } else d.run = 0;
     }
   }
-  const weekTot = new Map();
+  const weeks = new Map();
+  const days = [];
   let total = 0;
+  let capped = 0;
   for (const dk of dates) {
     const d = by.get(dk);
-    let amt = rewardDollars(rewardPoints(d.wins, d.bets, d.best, goalCredits(d.ivu, cfg.goalBase, cfg.goalStep), cfg), cfg);
+    const rungs = goalCredits(d.ivu, cfg.goalBase, cfg.goalStep);
+    const blocks = (focus && focus.get(dk)) || 0;
+    const pts = rewardPoints(d.wins, d.bets, d.best, rungs, cfg) + (cfg.rewardBlockPts || 0) * blocks;
+    let amt = rewardDollars(pts, cfg);
+    const raw = amt;
     const dt = parseMdy(dk);
     const wk = dt ? isoWeekKey(dt) : '?';
-    const prev = weekTot.get(wk) || 0;
-    const room = cfg.rewardWeekCap - prev;
-    if (room <= 0) continue;
-    if (amt > room) amt = room;
-    weekTot.set(wk, prev + amt);
+    const w = weeks.get(wk) || { earned: 0, raw: 0, first: dk };
+    const room = cfg.rewardWeekCap - w.earned;
+    if (room <= 0) amt = 0;
+    else if (amt > room) amt = room;
+    capped += raw - amt;
+    w.earned += amt;
+    w.raw += raw;
+    weeks.set(wk, w);
     total += amt;
+    days.push({ date: dk, week: wk, wins: d.wins, bets: d.bets, best: d.best, ivu: d.ivu, rungs, blocks, pts, usd: raw, paid: amt });
   }
-  return ahkRound(total * 100) / 100;
+  return { total: ahkRound(total * 100) / 100, capped: ahkRound(capped * 100) / 100, days, weeks };
+}
+
+// Lifetime dollars earned (see rewardLedger).
+function rewardEarnedTotal(rows, cfg, focus) {
+  return rewardLedger(rows, cfg, focus).total;
+}
+
+// The focus log: Date,Time,Kind,Minutes (kind = block | reward).
+function parseFocus(lines) {
+  const out = [];
+  (lines || []).forEach((line, i) => {
+    if (i === 0 || !line) return;
+    const p = line.split(',');
+    if (p.length < 3) return;
+    const date = p[0].trim();
+    const kind = p[2].trim().toLowerCase();
+    if (!date || (kind !== 'block' && kind !== 'reward')) return;
+    out.push({ date, time: (p[1] || '').trim(), kind, min: num(p[3]) });
+  });
+  return out;
+}
+
+function focusByDate(entries, kind = 'block') {
+  const m = new Map();
+  for (const e of entries) if (e.kind === kind) m.set(e.date, (m.get(e.date) || 0) + 1);
+  return m;
 }
 
 // Cash-out ledger: Date,Amount,Note
@@ -280,5 +318,8 @@ module.exports = {
   rewardPoints,
   rewardDollars,
   rewardEarnedTotal,
+  rewardLedger,
+  parseFocus,
+  focusByDate,
   parseCashouts,
 };

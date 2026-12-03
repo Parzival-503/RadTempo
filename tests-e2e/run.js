@@ -242,14 +242,20 @@ async function main() {
   await menu.click('.item:has-text("Settings")');
   await sleep(400);
   await shot(menu, '23-menu-settings');
-  await menu.click('.item:has-text("Wellness")');
+  await menu.keyboard.press('ArrowLeft');
+  await sleep(400);
+  await menu.click('.view:not(.leaving) .item:has-text("Wellness")');
   await sleep(400);
   await shot(menu, '24-menu-wellness');
-  await menu.click('.item:has-text("Preview a nudge")');
+  const modeLabels = await menu.$$eval('.view:not(.leaving) .item .lb', (els) => els.map((e) => e.textContent));
+  ok(['Easy', 'Eyes', 'Deep focus', 'Off'].every((m) => modeLabels.includes(m)), 'Wellness lists the four modes');
+  await menu.click('.view:not(.leaving) .item:has-text("Preview a card")');
   const card = await win(app, (u) => u.includes('/card/'));
   ok(!!card, 'wellness card opens');
-  await sleep(700);
+  await sleep(900);
   await shot(card, '30-wellness-card');
+  const cardText = card ? await card.$eval('#title', (e) => e.textContent) : '';
+  ok(cardText.length > 3 && !!(card && (await card.$('#art svg'))), 'the card has a line and a drawing');
 
   const openFromMenu = async (path_) => {
     await widget.dispatchEvent('#card', 'contextmenu', { clientX: 40, clientY: 60 });
@@ -371,6 +377,61 @@ async function main() {
     ok(!s.view.running && s.view.count === 1, 'reset cancels the study without logging it, even with a slow click across a redraw');
   }
 
+  console.log('wellness');
+  await openFromMenu(['Wellness', 'Wellness settings']);
+  const wp = await win(app, isPanel('wellness'));
+  ok(!!wp, 'Wellness > Wellness settings opens');
+  if (wp) {
+    await sleep(500);
+    await shot(wp, '26-panel-wellness-mode');
+    await wp.click('.mtile[data-m="focus"]');
+    await sleep(500);
+    s = await state();
+    ok(s.view.well && s.view.well.kind === 'focus' && s.view.well.text === '0:00 / 2:00', 'one click switches to Deep focus and the timer shows the block');
+    await shot(wp, '26-panel-wellness-focus');
+    await wp.click('#mcopy');
+    await sleep(400);
+    const mine = await wp.$$eval('.mtile .tag', (e) => e.length);
+    ok(mine === 1, 'Copy to make it mine adds an editable mode');
+    const blk = await wp.$('.set[data-f="blockMin"] input');
+    if (blk) {
+      await blk.fill('90');
+      await blk.press('Tab');
+      await sleep(400);
+    }
+    s = await state();
+    ok(s.view.well && s.view.well.text === '0:00 / 1:30', 'an edited block length reaches the timer');
+    await shot(widget, '05-widget-focus');
+    await wp.click('.tabs [data-t="Rewards"]');
+    await sleep(300);
+    await wp.click('#radd');
+    await sleep(200);
+    await wp.fill('.rw:last-child .lab', 'Crossword');
+    await wp.press('.rw:last-child .lab', 'Tab');
+    await sleep(500);
+    await shot(wp, '27-panel-wellness-rewards');
+    const wj = JSON.parse(fs.readFileSync(path.join(dataDir, 'RadTempo_Wellness.json'), 'utf8'));
+    ok(wj.rewards.length === 1 && wj.rewards[0].label === 'Crossword' && wj.showLabel === false, 'a reward is saved, private by default');
+    await wp.click('.tabs [data-t="Card"]');
+    await sleep(300);
+    await shot(wp, '28-panel-wellness-card');
+    await wp.click('[data-pv="reward"]');
+    await sleep(900);
+    await shot(card, '31-card-reward');
+    const rText = card ? await card.$eval('#card', (e) => e.innerText) : '';
+    ok(/Reward unlocked/.test(rText) && !/Crossword/.test(rText), 'the reward card keeps the reward private');
+    await wp.click('[data-pv="eyes"]');
+    await sleep(900);
+    await shot(card, '32-card-eyes');
+    ok(card && (await card.$eval('#card', (e) => e.classList.contains('small'))), 'the look-far card is the small one');
+    await card.click('#btns button').catch(() => {});
+    await wp.click('.tabs [data-t="Mode"]');
+    await sleep(300);
+    await wp.click('.mtile[data-m="easy"]');
+    await sleep(300);
+    await esc(wp);
+  }
+
   console.log('dashboard');
   await openFromMenu(['Dashboard']);
   const dash = await win(app, (u) => u.endsWith('RadTempo_Dashboard.html'), 10000);
@@ -382,7 +443,21 @@ async function main() {
     ok(!err, 'the dashboard renders without its error banner');
     const charts = await dash.evaluate(() => document.querySelectorAll('canvas').length);
     ok(charts > 3, `the dashboard draws its charts (${charts})`);
+    // the number tiles keep their labels: a calendar style once shared their
+    // class name and squashed every tile to the height of a calendar day
+    const tileH = await dash.evaluate(() => Math.min(...[...document.querySelectorAll('.cd')].filter((e) => e.offsetParent).map((e) => e.offsetHeight)));
+    ok(tileH > 60, `the number tiles keep their labels (shortest ${tileH}px)`);
     await shot(dash, '40-dashboard');
+    await dash.click('#tabs [data-p="calendar"]');
+    await sleep(800);
+    const marks = await dash.evaluate(() => document.querySelectorAll('.cday .fb').length);
+    ok(marks > 0, `the calendar marks days with a focus block (${marks})`);
+    await shot(dash, '41-dashboard-calendar');
+    await dash.click('#tabs [data-p="bank"]');
+    await sleep(800);
+    const fRow = await dash.evaluate(() => document.getElementById('bkFormula').innerText);
+    ok(/Focus blocks/.test(fRow), 'the bank shows what focus blocks paid');
+    await shot(dash, '42-dashboard-bank');
   }
 
   if (helper) helper.st.stop = true;

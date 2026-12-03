@@ -36,6 +36,7 @@ function writeFixtures(dir, today = new Date()) {
   const lines = ['Timestamp,Date,DayOfWeek,Hour,Seconds,Formatted,Modality,DailyStudyNum,ExamText,IVU,Shift,Extras,ActiveSec,ParSec,ProcCode,IVUSrc'];
   const goals = ['Date,GoalIVU'];
   const shifts = ['#fetched,20261029080000'];
+  const focus = ['Date,Time,Kind,Minutes'];
   for (let back = 21; back >= 1; back--) {
     const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
     if (d.getDay() === 0 || d.getDay() === 6) continue;
@@ -44,6 +45,11 @@ function writeFixtures(dir, today = new Date()) {
     if (back % 3 === 0) goals.push(`${mdy(d)},${[67, 74, 81][back % 3 === 0 ? (back / 3) % 3 : 0]}`);
     let t = 8 * 3600 + Math.floor(r() * 1800);
     const n = 28 + Math.floor(r() * 18);
+    // every third worked day earned a focus block or two; most were taken
+    if (back % 3 === 1) {
+      focus.push(`${mdy(d)},10:${pad(5 + back)},block,120`, `${mdy(d)},10:${pad(20 + back)},reward,10`);
+      if (back % 2) focus.push(`${mdy(d)},14:${pad(back)},block,120`);
+    }
     for (let i = 1; i <= n; i++) {
       const e = EXAMS[Math.floor(r() * EXAMS.length)];
       const secs = Math.max(30, Math.round(e[4] * (0.6 + r() * 0.9)));
@@ -61,6 +67,7 @@ function writeFixtures(dir, today = new Date()) {
   fs.writeFileSync(path.join(dir, 'RadTempo_Log.csv'), lines.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo_Goals.csv'), goals.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo_Shifts.csv'), shifts.join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'RadTempo_Focus.csv'), focus.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo.ini'), '[Settings]\r\nShiftUrl=http://127.0.0.1:9/none.ics\r\nRewardStartDate=20260901\r\n');
   return { exams: EXAMS, studies: lines.length - 1 };
 }

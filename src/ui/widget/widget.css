@@ -86,3 +86,28 @@
 .bivu { font-size: 10.5px; font-weight: 700; color: #b9b2ff; white-space: nowrap; }
 .bivu.shaky { color: var(--run); }
 .banner.signed .bivu { color: var(--good); }
+
+/* Wellness: the focus block, a waiting reward, a reward break. A tab on the
+   right of the banner strip; the exam banner makes room for it. */
+.wpill {
+  position: absolute; right: 8px; top: 3px; height: 23px; display: flex; align-items: center; gap: 6px;
+  padding: 0 9px 0 8px; border-radius: 10px 10px 4px 4px; --wc: #b9b2ff;
+  background: linear-gradient(180deg, rgba(30,30,66,.97), rgba(22,22,50,.97));
+  border: 1px solid rgba(255,255,255,.09); border-bottom: 0; box-shadow: 0 -4px 14px rgba(0,0,0,.35);
+  color: var(--wc); font-size: 10px; font-weight: 700; letter-spacing: .5px; white-space: nowrap;
+  animation: rise .35s var(--ease); transition: color .3s;
+}
+.wpill[hidden] { display: none; }
+.wpill:hover { background: linear-gradient(180deg, rgba(40,40,84,.98), rgba(28,28,60,.98)); }
+.wpill * { pointer-events: none; }
+.wico { display: grid; place-items: center; }
+.wico svg.i { width: 12px; height: 12px; stroke-width: 2.4; }
+.wbar { width: 38px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
+.wbar i { display: block; height: 100%; width: 0; background: var(--wc); border-radius: 4px; transition: width .5s linear; }
+.wpill.idle { --wc: #8a87b8; }
+.wpill.paused { --wc: #8a87b8; }
+.wpill.gap { --wc: #f0b23c; }
+.wpill.ready, .wpill.reward { --wc: #5fdca8; }
+.wpill.ready { animation: rise .35s var(--ease), glowR 2.4s ease-in-out infinite; }
+.wpill.ready .wbar, .wpill.idle .wbar { display: none; }
+@keyframes glowR { 0%, 100% { box-shadow: 0 -4px 14px rgba(0,0,0,.35); } 50% { box-shadow: 0 -2px 14px rgba(95,220,168,.35); } }

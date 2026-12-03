@@ -58,7 +58,11 @@ function dataBlocks(d) {
       bonus: cfg.rewardStreakBonus,
       cap: cfg.rewardWeekCap,
       start: rs,
+      block: cfg.rewardBlockPts || 0,
+      save: cfg.rewardGoalName && cfg.rewardGoalAmt > 0 ? { n: cfg.rewardGoalName, a: cfg.rewardGoalAmt } : null,
     },
+    // Focus blocks earned (k "b") and reward breaks taken (k "r"); app only.
+    FOCUS: (d.focus || []).map((e) => ({ d: e.d, k: e.k, m: e.m })),
     CASHOUTS: parseCashouts(d.cashoutLines || []).map((c) => ({ d: c.d, a: c.a, n: c.n })),
   };
   return Object.entries(blocks)

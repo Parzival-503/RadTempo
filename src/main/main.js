@@ -254,6 +254,22 @@ function toast(text, ms = 2600, tone = '') {
 
 // ------------------------------------------------ wellness card
 
+// Two sizes: the big card (nudges, rewards) and the small "look far" one.
+const CARD_SIZES = { big: [470, 268], small: [372, 160] };
+let cardSize = '';
+
+function placeCard(size) {
+  const [W, H] = CARD_SIZES[size] || CARD_SIZES.big;
+  const r = cardRect();
+  const wa = screen.getDisplayMatching(r).workArea;
+  let x = Math.round(r.x + r.width / 2 - W / 2);
+  x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - W - 8));
+  let y = r.y - BANNER - H;
+  if (y < wa.y + 8) y = r.y + r.height + 8;
+  cardWin.setBounds({ x, y, width: W, height: H });
+  cardSize = size;
+}
+
 function onWellness(ev, view) {
   if (ev === 'hide') {
     clearInterval(cardTimer);
@@ -264,24 +280,23 @@ function onWellness(ev, view) {
     return;
   }
   if (!cardWin || cardWin.isDestroyed()) {
-    cardWin = baseWin({ width: 380, height: 230, focusable: false });
+    const [W, H] = CARD_SIZES.big;
+    cardWin = baseWin({ width: W, height: H, focusable: false });
     cardWin.loadFile(path.join(UI, 'card', 'index.html'));
     cardWin.webContents.once('did-finish-load', () => onWellness('show', core.wellness.cardView()));
     return;
   }
-  const r = cardRect();
-  const wa = screen.getDisplayMatching(r).workArea;
-  let x = Math.round(r.x + r.width / 2 - 190);
-  x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - 388));
-  let y = r.y - BANNER - 230;
-  if (y < wa.y + 8) y = r.y + r.height + 8;
-  cardWin.setBounds({ x, y, width: 380, height: 230 });
+  if (!view) return;
+  placeCard(view.size || 'big');
   cardWin.webContents.send('c:view', view);
   cardWin.showInactive();
   clearInterval(cardTimer);
   cardTimer = setInterval(() => {
     const v = core.wellness.cardTick();
-    if (v && cardWin && !cardWin.isDestroyed()) cardWin.webContents.send('c:view', v);
+    if (v && cardWin && !cardWin.isDestroyed()) {
+      if ((v.size || 'big') !== cardSize) placeCard(v.size || 'big');
+      cardWin.webContents.send('c:view', v);
+    }
     if (!v) clearInterval(cardTimer);
   }, 250);
 }
@@ -302,6 +317,7 @@ function menuCtx() {
     widgetVisible: !!(widget && widget.isVisible()),
     helper: supervisor ? supervisor.status() : { connected: false },
     startWithWindows: loginOn(),
+    well: { mode: core.wellness.mode().id, modes: core.wellness.modes(), ready: core.wellness.readyCount() },
   };
 }
 
@@ -366,7 +382,9 @@ const PANEL_SIZES = {
   breakdown: [300, 340],
   shiftToday: [460, 420],
   shiftView: [520, 560],
-  rewards: [420, 420],
+  rewards: [460, 560],
+  saving: [400, 300],
+  wellness: [640, 640],
   cashout: [400, 300],
   rate: [400, 280],
   message: [460, 300],
@@ -468,6 +486,10 @@ function panelData(view) {
       return core.shiftSchedule();
     case 'rewards':
       return core.rewardInfo();
+    case 'saving':
+      return core.rewardInfo();
+    case 'wellness':
+      return wellnessData();
     case 'cashout':
       return core.rewardInfo();
     case 'rate':
@@ -497,6 +519,27 @@ function settingsData() {
   };
 }
 
+function wellnessData() {
+  const W = core.wellness;
+  const P = require('../engine/wellness-prefs');
+  const pr = W.prefs();
+  return {
+    mode: W.mode().id,
+    modes: W.modes(),
+    fields: P.MODE_FIELDS,
+    tones: P.TONES,
+    tone: pr.tone,
+    rewards: pr.rewards,
+    showLabel: pr.showLabel,
+    chime: pr.chime,
+    ownLines: P.ownLinesText(pr.ownLines),
+    ownCount: pr.ownLines.length,
+    lineCount: P.poolFor(pr, 'card').length,
+    breakMin: core.cfg.breakMs / 60000,
+    easyMin: core.cfg.wellnessMinutes,
+  };
+}
+
 function welcomeData() {
   let found = [];
   try {
@@ -523,6 +566,7 @@ function dashboardHtml() {
       adjust: core.adjust(),
       fillerIvu: core.fillerIvu(),
       cashoutLines: store.readLines('rewards') || [],
+      focus: core.focusEntries(),
     },
     { chart: 'inline' }
   );
@@ -687,6 +731,7 @@ async function runMenu(id) {
     case 'reward':
       if (a === 'today' || a === 'bank') return openPanel('rewards');
       if (a === 'cashout') return openPanel('cashout');
+      if (a === 'saving') return openPanel('saving');
       if (a === 'rate') return openPanel('rate');
       if (a === 'restart')
         return openPanel('confirm', {
@@ -740,7 +785,15 @@ async function runMenu(id) {
       return;
     case 'well':
       if (a === 'status') return core.wellness.show('status');
-      if (a === 'preview') return core.wellness.show('nudge');
+      if (a === 'preview') return core.wellness.show(b === 'eyes' ? 'eyes' : 'nudge');
+      if (a === 'settings') return openPanel('wellness');
+      if (a === 'reward') return core.wellness.show('reward');
+      if (a === 'mode') {
+        core.wellness.setMode(id.slice('well:mode:'.length));
+        const m = core.wellness.mode();
+        core.changed();
+        return toast(`Wellness: ${m.name}. ${m.builtin ? m.blurb : ''}`.trim(), 3500, 'good');
+      }
       if (a === 'min') {
         core.setSetting('wellnessMinutes', +b);
         return toast(`Break nudge at ${b} min of desk time. You are at ${Math.round(core.wellness.state.strainMs / 60000)} min now.`, 3000);
@@ -880,6 +933,71 @@ async function panelDo(view, action, p = {}) {
     }
     case 'openStore':
       return shell.openExternal(cfg.rewardStoreUrl);
+    case 'saving': {
+      const a = Number(p.amount);
+      if (p.name && !(a > 0)) return { error: 'How much does it cost?' };
+      core.setSaving(p.name, a);
+      core.changed();
+      if (panels.has('rewards')) panels.get('rewards').webContents.send('p:reload', core.rewardInfo());
+      return closePanel(view, false);
+    }
+    case 'wellMode':
+      core.wellness.setMode(p.id);
+      core.changed();
+      return wellnessData();
+    case 'wellCopy': {
+      const id = core.wellness.copyMode(p.id);
+      if (!id) return { ...wellnessData(), error: 'You have 12 modes of your own already. Delete one first.' };
+      core.changed();
+      return wellnessData();
+    }
+    case 'wellSave': {
+      const r = core.wellness.saveMode(p.mode || {});
+      core.changed();
+      return { ...wellnessData(), error: r.error || '' };
+    }
+    case 'wellDelete':
+      core.wellness.deleteMode(p.id);
+      core.changed();
+      return wellnessData();
+    case 'wellExport': {
+      const m = core.wellness.modes().find((x) => x.id === p.id);
+      if (!m) return wellnessData();
+      const r = await dialog.showSaveDialog(panels.get(view), {
+        title: 'Export this wellness mode',
+        defaultPath: path.join(app.getPath('documents'), `${m.name.replace(/[^\w .-]+/g, '').trim() || 'mode'}.rtmode`),
+        filters: [{ name: 'RadTempo mode', extensions: ['rtmode'] }],
+      });
+      if (r.canceled || !r.filePath) return wellnessData();
+      fs.writeFileSync(r.filePath, core.wellness.exportMode(p.id));
+      toast(`Saved ${path.basename(r.filePath)}. A colleague imports it from Wellness settings.`, 3500, 'good');
+      return wellnessData();
+    }
+    case 'wellImport': {
+      const r = await dialog.showOpenDialog(panels.get(view), { title: 'Import a wellness mode', filters: [{ name: 'RadTempo mode', extensions: ['rtmode', 'json'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths[0]) return wellnessData();
+      let text = '';
+      try {
+        text = fs.statSync(r.filePaths[0]).size < 20000 ? fs.readFileSync(r.filePaths[0], 'utf8') : '';
+      } catch (_) {}
+      const res = core.wellness.importMode(text);
+      if (res.error) return { ...wellnessData(), error: res.error };
+      toast(`Imported "${res.name}". Pick it to use it.`, 3000, 'good');
+      return wellnessData();
+    }
+    case 'wellRewards':
+      core.wellness.setRewards(p);
+      core.changed();
+      return wellnessData();
+    case 'wellCard':
+      core.wellness.setCard(p);
+      return wellnessData();
+    case 'wellEasy':
+      core.setSetting('wellnessMinutes', +p.min === 60 ? 60 : 90);
+      return wellnessData();
+    case 'wellPreview':
+      core.wellness.show(p.kind === 'eyes' ? 'eyes' : p.kind === 'reward' ? 'rewardpreview' : 'nudge');
+      return {};
     case 'confirm': {
       const args = panelArgs.get('confirm') || {};
       closePanel('confirm');
@@ -1088,6 +1206,8 @@ function wireIpc() {
         return openPanel('breakdown');
       case 'nudge':
         return core.parNudge(+arg);
+      case 'well':
+        return core.wellness.show(core.wellness.readyCount() > 0 ? 'reward' : 'status');
       case 'menu': {
         const r = cardRect();
         const p = arg && Number.isFinite(arg.x) ? { x: r.x - PAD + arg.x, y: r.y - PAD - BANNER + arg.y } : screen.getCursorScreenPoint();
@@ -1103,7 +1223,7 @@ function wireIpc() {
       return refreshMenu();
     }
     // Opening a window hands it the keyboard; anything else gives it back.
-    closeMenu(!/^(settings|calib|goal:set|exam:type|par:set|reward:|dashboard|diag:pacs|diag:status|shift:(today|view|refresh|backfill)|data:(clean|outliers)|par:recompute)/.test(id));
+    closeMenu(!/^(settings|well:settings|calib|goal:set|exam:type|par:set|reward:|dashboard|diag:pacs|diag:status|shift:(today|view|refresh|backfill)|data:(clean|outliers)|par:recompute)/.test(id));
     runMenu(id).catch((e) => toast('Something went wrong: ' + e.message, 4000, 'warn'));
   });
   ipcMain.on('m:close', () => closeMenu(true));
@@ -1119,8 +1239,8 @@ function wireIpc() {
     if (Math.abs(b.height - nh) > 2 || Math.abs(b.width - nw) > 2) placePanel(win, view, nw, nh);
   });
   ipcMain.on('c:btn', (_e, id) => {
-    if (id === 'a') core.wellness.buttonA();
-    else core.wellness.buttonB();
+    logEvent('card', String(id).replace(/[^a-z0-9:]/gi, ''));
+    core.wellness.button(String(id));
   });
   ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()) } : null));
 }
