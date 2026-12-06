@@ -58,6 +58,30 @@ tone, the line deck), `wellness-lines.js` (the card's lines);
 - Drawings are inline SVG in `src/ui/card/art.js`, animated by CSS and still
   under reduced motion. No image files.
 
+## Goal pace through the shift
+
+Clicking the IVU on the timer opens **Today**, which leads with where the
+day's goal says the tally should be by now (`src/engine/pace.js`,
+`core.goalPace()`, `test/pace.test.js`).
+
+- **The shift is today's reading blocks with times**, from the schedule,
+  merged; a gap between two blocks is not shift time. No goal or no times:
+  no pace, and the window says why.
+- **Two lines.** *Even* (the default): the goal over the shift's hours.
+  *My rhythm*: the goal spread the way past shifts filled up (share of the
+  day's IVU signed by each 5% of the shift, averaged over every worked day
+  with shift times; needs 5). INI `PaceLine=even|rhythm`, switched in the
+  window.
+- Ahead / behind has a tolerance (2% of the target, at least 0.5 IVU) and is
+  also said in minutes of work at the even rate. The widget's goal pill
+  carries a glyph (up / down) during the shift, never colour alone.
+- **Once the goal is met the line moves to the next rung**, like the goal
+  dialog: a met goal is not a ceiling.
+- Past hourly checkpoints show what was signed by then, scaled by today's
+  PowerScribe correction (calibrated tally / logged tally) so a correction
+  does not make the morning look worse than the afternoon.
+- It paces the day's goal, never a study: nothing here touches par.
+
 ## The reward bank
 
 `analytics.rewardLedger()` is the single place earnings are computed:

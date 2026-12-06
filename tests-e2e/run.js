@@ -340,7 +340,13 @@ async function main() {
   ok(!!bd, 'clicking IVU opens the breakdown');
   if (bd) {
     await sleep(400);
+    ok((await bd.locator('.pace .pbig').count()) === 1, 'the breakdown shows where the goal line is in the shift');
+    ok((await bd.locator('.cps .cp:not(.hd)').count()) >= 7, 'the breakdown lists the hourly checkpoints');
+    ok((await bd.locator('.pseg button[data-mode="rhythm"]:not([disabled])').count()) === 1, 'my rhythm is learned from the past shifts');
     await shot(bd, '19-panel-breakdown');
+    await bd.click('.pseg button:not(.on)');
+    await sleep(300);
+    await shot(bd, '19b-panel-breakdown-line');
     await esc(bd);
   }
   await widget.click('#aForecast');

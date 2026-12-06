@@ -222,18 +222,78 @@
     footer([{ label: 'Close', kind: 'primary', onClick: () => close() }]);
   };
 
+  // Goal pace through the shift: the line (where the tally should be by
+  // now), ahead / behind, what the rest of the shift needs, and the hourly
+  // checkpoints. Direction is carried by a glyph as well as colour.
+  function paceHtml(d) {
+    const pc = d.pace;
+    if (!(d.goal > 0)) return `<div class="note">Set a daily goal (right-click › Daily goal) to see where you should be at each hour of your shift.</div>`;
+    if (!pc) return `<div class="note">${d.hasSchedule ? 'Today’s schedule has no shift times, so there is no pace line.' : 'No schedule for today, so there is no pace line. Paste your calendar link in Settings › Schedule.'}</div>`;
+    const tgtName = pc.goalMet ? `next rung ${f1(pc.target)}` : `goal ${f1(pc.target)}`;
+    const hrs = (h) => {
+      const m = Math.round(h * 60);
+      return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') + 'm' : ''}` : `${m} min`;
+    };
+    const mins = Math.abs(Math.round(pc.diffMin));
+    const minTxt = mins >= 1 ? `about ${hrs(mins / 60)} of work at an even pace` : '';
+    let head;
+    if (pc.phase === 'before') head = `<div class="pbig"><b>Shift starts ${esc(pc.start)}</b></div><div class="psub">${esc(tgtName)} over ${hrs(pc.hoursTotal)}: ${f1(pc.evenRate)} IVU an hour on an even pace.</div>`;
+    else if (pc.phase === 'after') {
+      const pct = Math.round((d.total / d.goal) * 100);
+      head = `<div class="pbig ${d.total >= d.goal ? 'ahead' : 'behind'}"><b>${d.total >= d.goal ? '✓ Goal met' : 'Shift over'}</b> · ${f1(d.total)} of ${f1(d.goal)} (${pct}%)</div><div class="psub">Your shift ended at ${esc(pc.end)}.</div>`;
+    } else {
+      const word = pc.state === 'ahead' ? `▲ ${f1(pc.diff)} IVU ahead` : pc.state === 'behind' ? `▼ ${f1(-pc.diff)} IVU behind` : '● On your line';
+      head = `<div class="pbig ${pc.state}"><b>${word}</b>${pc.state === 'on' ? '' : `<small>${minTxt}</small>`}</div>
+        <div class="psub">${pc.goalMet ? '✓ Goal met, now pacing for the next rung. ' : ''}By ${esc(pc.now)} the line is at <b>${f1(pc.expected)}</b>; you have <b>${f1(d.total)}</b>.</div>`;
+    }
+    // Bar: fill = the tally, tick = the line, both as a share of the target.
+    const fillPct = Math.max(0, Math.min(100, (d.total / pc.target) * 100));
+    const linePct = Math.max(0, Math.min(100, (pc.expected / pc.target) * 100));
+    const bar = `<div class="ptrack" title="Filled: your ${f1(d.total)} IVU. Tick: where the line is now (${f1(pc.expected)})."><i style="width:${fillPct}%"></i>${pc.phase === 'during' ? `<u style="left:${linePct}%"></u>` : ''}</div>
+      <div class="pends"><span>${esc(pc.start)}</span><span>${esc(tgtName)} by ${esc(pc.end)}</span></div>`;
+    let rows = '';
+    if (pc.phase !== 'after') {
+      if (pc.needPerHour != null) rows += `<div class="row"><span class="k">Needed for the rest</span><span class="v">${f1(pc.needPerHour)} / hour · ${hrs(pc.hoursLeft)} left</span></div>`;
+      else if (pc.remaining <= 0) rows += `<div class="row"><span class="k">Needed for the rest</span><span class="v">nothing, ${esc(tgtName)} reached</span></div>`;
+      if (pc.ratePerHour != null) rows += `<div class="row"><span class="k">Your pace so far</span><span class="v">${f1(pc.ratePerHour)} / hour</span></div>`;
+      if (pc.projected != null) rows += `<div class="row"><span class="k">Keep this up and by ${esc(pc.end)}</span><span class="v">≈ ${f1(pc.projected)}</span></div>`;
+    }
+    const cps = pc.checkpoints
+      .map((c) => {
+        const mark = c.had == null ? (c.now ? '<span class="cnext">next</span>' : '') : `<span class="chad">${f1(c.had)}</span><span class="cmk ${c.hit ? 'hit' : 'miss'}">${c.hit ? '✓' : '✗'}</span>`;
+        return `<div class="cp ${c.now ? 'now' : ''} ${c.had != null ? 'past' : ''}"><span class="cat">${esc(c.at)}</span><span class="cwant">${f1(c.want)}</span>${mark}</div>`;
+      })
+      .join('');
+    const rhythmOk = pc.rhythmDays > 0;
+    const lineSeg = `<div class="pseg" role="radiogroup" aria-label="Pace line">
+        <button data-mode="even" class="${pc.line === 'even' ? 'on' : ''}" title="The goal spread evenly over the shift's hours">Even</button>
+        <button data-mode="rhythm" class="${pc.line === 'rhythm' ? 'on' : ''}" ${rhythmOk ? '' : 'disabled'} title="${rhythmOk ? `Spread the way your last ${pc.rhythmDays} shifts filled up (slower starts, lunch dips)` : 'Learned once 5 worked days with shift times are in the log'}">My rhythm${rhythmOk ? ` <small>${pc.rhythmDays} d</small>` : ''}</button>
+      </div>`;
+    const lineNote = pc.line === 'rhythm' ? `<div class="psub">The line follows how your last ${pc.rhythmDays} shifts usually filled up. Even spreads the ${esc(tgtName)} evenly (${f1(pc.evenRate)} an hour).</div>` : `<div class="psub">${esc(tgtName.charAt(0).toUpperCase() + tgtName.slice(1))} spread evenly: ${f1(pc.evenRate)} IVU an hour.${rhythmOk ? ' My rhythm bends the line the way your own shifts usually go.' : ''}</div>`;
+    return `<div class="pace">${head}${bar}</div>${rows}
+      <div class="sect pacehd"><span>By the hour</span>${lineSeg}</div>
+      <div class="cps"><div class="cp hd"><span class="cat">Time</span><span class="cwant">Line</span><span class="chad">You had</span><span class="cmk"></span></div>${cps}</div>${lineNote}`;
+  }
+
   V.breakdown = (d) => {
-    frame({ title: 'Today', sub: `${d.count} studies · ${f1(d.total)} IVU`, icon: 'chart', tone: 'violet' });
+    frame({ title: 'Today', sub: `${d.count} ${d.count === 1 ? 'study' : 'studies'} · ${f1(d.total)} IVU${d.goal > 0 ? ` · ${Math.round((d.total / d.goal) * 100)}% of ${f1(d.goal)}` : ''}`, icon: 'chart', tone: 'violet' });
     const mods = ['CR', 'CT', 'MR', 'US', 'PET']
       .map((m) => `<div class="row"><span class="k"><span class="sw" style="--c:${MODC[m]}"></span>${m}</span><span class="v">${f1(d.byMod[m])}</span></div>`)
       .join('');
     let extra = '';
     if (d.goal > 0) extra += `<div class="row"><span class="k">Goal</span><span class="v">${f1(d.goal)} · ${Math.round((d.total / d.goal) * 100)}%</span></div>`;
     extra += `<div class="row"><span class="k">Credits</span><span class="v">${d.credits} · next rung ${f1(d.next)}</span></div>`;
-    if (d.block) extra += `<div class="row"><span class="k">${esc(d.block.block)}</span><span class="v">${f1(d.block.soFar)} / ${f1(d.block.typical)} · ${d.block.pace}%</span></div>`;
+    if (d.block)
+      extra += `<div class="row" title="What you usually read in this block (average of ${d.block.n} past days) and how much of that you have done so far"><span class="k">Usual for ${esc(d.block.block)}</span><span class="v">${f1(d.block.soFar)} of ${f1(d.block.typical)} · ${d.block.pace}%</span></div>`;
     if (d.rate > 0)
       extra += `<div class="row"><span class="k">Engaged today</span><span class="v">$${Math.round(d.engagedDollars)}</span></div><div class="row"><span class="k">Idle inside studies</span><span class="v" style="color:${d.idleSec >= 900 ? 'var(--warn)' : ''}">$${Math.round(d.idleDollars)}</span></div>`;
-    body(`${mods}<div class="row total"><span class="k">Total</span><span class="v">${f1(d.total)}</span></div><div style="height:8px"></div>${extra}`);
+    body(`${paceHtml(d)}<div class="sect">By modality</div>${mods}<div class="row total"><span class="k">Total</span><span class="v">${f1(d.total)}</span></div><div style="height:6px"></div>${extra}`);
+    for (const b of document.querySelectorAll('.pseg button'))
+      b.onclick = async () => {
+        if (b.disabled || b.classList.contains('on')) return;
+        const nd = await act('paceLine', { mode: b.dataset.mode });
+        if (nd) V.breakdown(nd);
+      };
     footer([]);
   };
 

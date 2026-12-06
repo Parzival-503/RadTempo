@@ -158,8 +158,17 @@
     $('ivu').textContent = v.ivu;
     const il = $('ivuLabel');
     if (v.goal > 0) {
-      setHtml(il, `<span class="pill ${v.goalPct >= 100 ? 'met' : ''}">${v.goalPct}%</span>`);
-      $('ivuStat').title = `Today's IVU: ${v.goalPct}% of your ${v.goal} goal - click for the breakdown`;
+      // During the shift a glyph says which side of the pace line the tally is on.
+      const pc = v.pace;
+      const g = pc && pc.state === 'ahead' ? '▲' : pc && pc.state === 'behind' ? '▼' : '';
+      setHtml(il, `<span class="pill ${v.goalPct >= 100 ? 'met' : ''} ${pc ? 'p-' + pc.state : ''}">${v.goalPct}%${g ? `<i class="pg">${g}</i>` : ''}</span>`);
+      let tip = `Today's IVU: ${v.goalPct}% of your ${v.goal} goal`;
+      if (pc) {
+        const side = pc.state === 'ahead' ? `${pc.diff.toFixed(1)} ahead of` : pc.state === 'behind' ? `${(-pc.diff).toFixed(1)} behind` : 'on';
+        tip += `\n${side} your line (${pc.expected.toFixed(1)} by ${pc.now})`;
+        if (pc.needPerHour != null) tip += `\n${pc.needPerHour.toFixed(1)} an hour gets ${pc.goalMet ? 'the next rung' : 'the goal'} by ${pc.end}`;
+      }
+      $('ivuStat').title = tip + ' - click for the breakdown';
     } else {
       setHtml(il, 'IVU');
       $('ivuStat').title = 'Today’s IVU - click for the breakdown';

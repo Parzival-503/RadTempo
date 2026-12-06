@@ -17,6 +17,7 @@ const U = require('./util');
 const A = require('./analytics');
 const M = require('./maintenance');
 const F = require('./forecast');
+const P = require('./pace');
 const { createIvuTable, parseIvuCsv, srcTag, isShaky } = require('./ivu');
 const { MODS, MOD_COLORS, modFromExamText } = require('./modality');
 const { createShifts, shiftStats } = require('./shifts');
@@ -99,6 +100,7 @@ function createCore(deps) {
   let cashed = 0;
   const shifts = createShifts(cfg);
   let stats = shiftStats([], shifts);
+  let rhythm = null; // the reader's own shift rhythm (pace.js), from the log
   let tickTimer = null;
 
   let focusLog = []; // RadTempo_Focus.csv: focus blocks earned, reward breaks taken
@@ -164,6 +166,7 @@ function createCore(deps) {
   function refreshStats() {
     parMaps = A.parMaps(rows());
     stats = shiftStats(rows(), shifts, today());
+    rhythm = P.rhythmCurve(rows(), shifts, today());
   }
   function recountToday() {
     const t = A.todayTotals(rows(), today());
@@ -984,6 +987,33 @@ function createCore(deps) {
     return { msg: `Need ${(g - projected).toFixed(1)} more IVU after this batch`, tone: 'warn' };
   }
 
+  // ------------------------------------------------------------ goal pace
+
+  // Where today's IVU should be by now, spread over today's shift hours.
+  // Once the goal is met the line moves to the next rung. null without a
+  // goal or without shift times in the schedule.
+  function goalPace(mode = cfg.paceLine) {
+    const goal = todayGoal();
+    if (!(goal > 0)) return null;
+    const d = new Date(now());
+    const done = s.today.ivu;
+    const target = done >= goal ? A.nextRung(done, cfg.goalBase, cfg.goalStep) : goal;
+    const day = today();
+    const signs = [];
+    for (const p of rows()) {
+      if (p.length < 10 || (p[1] || '').trim() !== day) continue;
+      signs.push({ h: P.signHour(p), ivu: U.num(p[9]) });
+    }
+    return P.pace({ wins: P.workWindows(shifts.dayPlan(day)), t: U.hourDec(d), goal, target, done, signs, rhythm, mode });
+  }
+
+  function setPaceLine(mode) {
+    cfg.paceLine = mode === 'rhythm' ? 'rhythm' : 'even';
+    settings.save('PaceLine', cfg.paceLine);
+    changed();
+    return cfg.paceLine;
+  }
+
   // ------------------------------------------------------------ breakdown
 
   function breakdown() {
@@ -1000,6 +1030,8 @@ function createCore(deps) {
       goal: todayGoal(),
       credits: A.goalCredits(s.today.ivu, cfg.goalBase, cfg.goalStep),
       next: A.nextRung(s.today.ivu, cfg.goalBase, cfg.goalStep),
+      pace: goalPace(),
+      hasSchedule: !!shifts.dayPlan(today()),
     };
   }
 
@@ -1062,7 +1094,13 @@ function createCore(deps) {
       wellnessMinutes: cfg.wellnessMinutes,
       examManual: s.examManual,
       well: wellness.widgetView(),
+      pace: null,
     };
+    if (goal > 0) {
+      const pc = goalPace();
+      if (pc && pc.phase === 'during')
+        v.pace = { state: pc.state, diff: pc.diff, diffMin: pc.diffMin, expected: pc.expected, target: pc.target, goalMet: pc.goalMet, now: pc.now, end: pc.end, needPerHour: pc.needPerHour, line: pc.line };
+    }
     if (!s.running) {
       v.phase = s.signed ? 'signed' : 'idle';
       v.clock = s.signed ? s.signed.clock : '--:--';
@@ -1220,6 +1258,8 @@ function createCore(deps) {
     forecast,
     forecastGoalCheck,
     breakdown,
+    goalPace,
+    setPaceLine,
     minuteTick,
     flushPending,
     view,

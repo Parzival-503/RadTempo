@@ -379,7 +379,7 @@ const PANEL_SIZES = {
   examTitle: [460, 240],
   forecast: [520, 560],
   paste: [560, 440],
-  breakdown: [300, 340],
+  breakdown: [340, 560],
   shiftToday: [460, 420],
   shiftView: [520, 560],
   rewards: [460, 560],
@@ -421,7 +421,7 @@ function openPanel(view, args = {}) {
   if (POPOVERS.has(view)) {
     // Small pop-overs behave like the classic ones: click away and they go.
     w.on('blur', () => setTimeout(() => !w.isDestroyed() && !w.isFocused() && closePanel(view, false), 120));
-    if (view === 'breakdown') setTimeout(() => !w.isDestroyed() && closePanel(view, false), 8000);
+    if (view === 'breakdown') setTimeout(() => !w.isDestroyed() && !w.isFocused() && closePanel(view, false), 8000);
   }
   return w;
 }
@@ -910,6 +910,9 @@ async function panelDo(view, action, p = {}) {
     }
     case 'forecastGoal':
       return core.forecastGoalCheck(p.goal, p.total);
+    case 'paceLine':
+      core.setPaceLine(p.mode);
+      return panelData('breakdown');
     case 'pasteForecast': {
       if (!String(p.text || '').trim()) return { error: 'Nothing was pasted.' };
       const r = core.forecast('paste', p.text);

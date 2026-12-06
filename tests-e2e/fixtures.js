@@ -63,7 +63,11 @@ function writeFixtures(dir, today = new Date()) {
     }
   }
   const td = mdy(today);
-  shifts.push(`${td},BODY CT AM / BODY PM 12:30p-5p / POC`);
+  // Today's block runs from three hours ago to four hours ahead, so the
+  // goal-pace section is mid-shift whenever the test runs.
+  const ap = (h) => `${h % 12 || 12}${h % 24 < 12 ? 'a' : 'p'}`;
+  const s0 = Math.max(0, today.getHours() - 3);
+  shifts.push(`${td},BODY ${ap(s0)}-${ap((s0 + 7) % 24)} / POC`);
   fs.writeFileSync(path.join(dir, 'RadTempo_Log.csv'), lines.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo_Goals.csv'), goals.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo_Shifts.csv'), shifts.join('\n') + '\n');

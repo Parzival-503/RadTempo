@@ -32,6 +32,13 @@ your PC, in your settings file.
 files. Your reward list stays private: the screen says "Reward time" unless
 you choose to show the names.
 
+**Goal pace**: with a daily goal and your schedule's shift times, click the
+IVU on the timer to see where the goal says you should be by now, how far
+ahead or behind you are, what each remaining hour needs, and a checkpoint for
+every hour of the shift. *Even* spreads the goal evenly over the shift; *My
+rhythm* spreads it the way your own past shifts usually went. The goal
+percentage on the timer shows a small up or down arrow during the shift.
+
 **Rewards** (right-click > Rewards) pays a little for each study under par,
 each rung of the daily goal and each focus block, up to a weekly cap. It can
 track something you are saving for. Losing never costs anything.

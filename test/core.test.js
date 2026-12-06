@@ -204,3 +204,30 @@ test('dashboard HTML carries every data block and app.js', () => {
   assert.ok(!html.includes('BODY </script>'));
   assert.ok(html.includes('Chart.js v4'));
 });
+
+test('goal pace: the breakdown and the widget know where the line is on a 12-to-7 shift', () => {
+  const shiftsFile = '#fetched,20261026080000\n10/26/2026,BODY 12p-7p\n';
+  // 3:30 PM on 10/26/2026; 40 IVU logged by then.
+  const r = rig({
+    t0: new Date(2026, 9, 26, 15, 30, 0).getTime(),
+    log:
+      'Timestamp,Date,DayOfWeek,Hour,Seconds,Formatted,Modality,DailyStudyNum,ExamText,IVU,Shift,Extras,ActiveSec,ParSec,ProcCode,IVUSrc\n' +
+      '10/26/2026 12:40,10/26/2026,Mon,12,300,0:05:00,CT,1,CT CHEST,15.00,BODY 12p-7p,,280,,,\n' +
+      '10/26/2026 14:50,10/26/2026,Mon,14,300,0:05:00,CT,2,CT CHEST,25.00,BODY 12p-7p,,280,,,\n',
+  });
+  fs.writeFileSync(path.join(r.dir, 'RadTempo_Shifts.csv'), shiftsFile);
+  r.core.loadAll();
+  r.core.saveGoal(70);
+  const b = r.core.breakdown();
+  assert.ok(b.pace, 'pace is there');
+  assert.equal(b.pace.line, 'even'); // no history yet: no rhythm
+  assert.equal(+b.pace.expected.toFixed(1), 35); // 70 over 7 hours, 3.5 hours in
+  assert.equal(b.pace.state, 'ahead');
+  assert.equal(b.pace.checkpoints.find((c) => c.at === '1 PM').had, 15);
+  assert.equal(b.pace.checkpoints.find((c) => c.at === '3 PM').had, 40);
+  const v = r.core.view();
+  assert.equal(v.pace.state, 'ahead');
+  assert.equal(r.core.setPaceLine('rhythm'), 'rhythm');
+  assert.match(fs.readFileSync(path.join(r.dir, 'RadTempo.ini'), 'utf8'), /PaceLine=rhythm/);
+  assert.equal(r.core.breakdown().pace.line, 'even', 'no rhythm learned yet: still the even line');
+});

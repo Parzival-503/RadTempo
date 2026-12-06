@@ -13,6 +13,7 @@ function defaults() {
     wellnessMinutes: 90,
     breakMs: 120000,
     forecastGoal: '',
+    paceLine: 'even',
     actEnabled: true,
     actIdleMs: 60000,
     hourlyRate: 0,
@@ -73,6 +74,7 @@ function createSettings(file) {
     if (isNum(v) && +v > 0 && +v <= 30) cfg.breakMs = Math.round(+v * 60000);
     v = S('ForecastGoal');
     if (!blank(v)) cfg.forecastGoal = v;
+    cfg.paceLine = String(S('PaceLine', 'even')).toLowerCase() === 'rhythm' ? 'rhythm' : 'even';
     cfg.actEnabled = String(S('ActivityEnabled', 1)) !== '0';
     v = S('HourlyRate');
     if (!blank(v) && +v > 0) cfg.hourlyRate = +v;
