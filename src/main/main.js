@@ -1166,20 +1166,35 @@ async function onClassicRunning() {
 
 // ---------------------------------------------------------------- IPC
 
+let widgetMouse = false; // the widget takes the mouse (else click-through)
+function setWidgetMouse(on) {
+  widgetMouse = !!on;
+  widget.setIgnoreMouseEvents(!on, { forward: true });
+}
+
+let drag = null; // { dx, dy, timer } while the card is being dragged
+
 function wireIpc() {
+  // Outside the card the window is click-through, except during a drag:
+  // click-through then would drop the drag when the cursor outruns the card.
   ipcMain.on('w:mouse', (_e, inside) => {
-    if (widget && !widget.isDestroyed()) widget.setIgnoreMouseEvents(!inside, { forward: true });
+    if (drag && !inside) return;
+    if (widget && !widget.isDestroyed()) setWidgetMouse(inside);
   });
-  let drag = null;
   ipcMain.on('w:drag', (_e, phase) => {
     if (!widget) return;
     if (phase === 'start') {
+      if (drag) clearInterval(drag.timer);
+      setWidgetMouse(true);
       const c = screen.getCursorScreenPoint();
       const b = widget.getBounds();
-      drag = { dx: c.x - b.x, dy: c.y - b.y, timer: setInterval(() => {
+      const d = { dx: c.x - b.x, dy: c.y - b.y };
+      d.timer = setInterval(() => {
+        if (!widget || widget.isDestroyed()) return clearInterval(d.timer);
         const p = screen.getCursorScreenPoint();
-        widget.setBounds({ x: p.x - drag.dx, y: p.y - drag.dy, width: WIN_W, height: WIN_H });
-      }, 12) };
+        widget.setBounds({ x: p.x - d.dx, y: p.y - d.dy, width: WIN_W, height: WIN_H });
+      }, 12);
+      drag = d;
     } else if (drag) {
       clearInterval(drag.timer);
       drag = null;
@@ -1245,7 +1260,7 @@ function wireIpc() {
     logEvent('card', String(id).replace(/[^a-z0-9:]/gi, ''));
     core.wellness.button(String(id));
   });
-  ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()) } : null));
+  ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()), widgetMouse, dragging: !!drag } : null));
 }
 
 // ---------------------------------------------------------------- lifecycle

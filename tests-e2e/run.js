@@ -334,6 +334,29 @@ async function main() {
     await esc(conf);
   }
 
+  console.log('dragging the card');
+  {
+    // A fast drag leaves the pointer outside the card. The card must keep the
+    // mouse (not turn click-through) until the button comes up.
+    const c = await widget.locator('#clock').boundingBox();
+    await widget.mouse.move(c.x + 10, c.y + 8);
+    await widget.mouse.down();
+    await sleep(150);
+    let ds = await state();
+    ok(ds.dragging && ds.widgetMouse, 'pressing on the card starts a drag');
+    await widget.mouse.move(c.x + 1400, c.y + 900, { steps: 2 });
+    await widget.evaluate(() => document.dispatchEvent(new MouseEvent('mouseleave')));
+    await sleep(200);
+    ds = await state();
+    ok(ds.dragging && ds.widgetMouse, 'the drag holds when the pointer runs past the card');
+    await widget.mouse.up();
+    await sleep(200);
+    ds = await state();
+    ok(!ds.dragging, 'letting go ends the drag');
+    await widget.mouse.move(c.x + 10, c.y + 8);
+    await sleep(100);
+  }
+
   console.log('widget buttons');
   await widget.click('#ivuStat');
   const bd = await win(app, isPanel('breakdown'));

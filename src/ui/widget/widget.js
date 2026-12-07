@@ -23,7 +23,11 @@
   // ---- click-through outside the card: tell main when the pointer is over
   // something we own, so the transparent margin never blocks other windows.
   let inside = false;
+  let dragging = false;
   function setInside(v) {
+    // While the card is being dragged it must keep the mouse: going
+    // click-through would drop the drag the moment a fast move outruns it.
+    if (dragging && !v) return;
     if (v === inside) return;
     inside = v;
     rt.send('w:mouse', v);
@@ -35,14 +39,23 @@
   document.addEventListener('mouseleave', () => setInside(false));
 
   // ---- drag the card from anywhere that is not a button
+  // The pointer may run ahead of the card on a fast drag; main keeps moving
+  // the window to the cursor until the button comes up, wherever it is.
   card.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
+    setInside(true);
+    dragging = true;
     card.setPointerCapture(e.pointerId);
     rt.send('w:drag', 'start');
-    const end = () => {
+    const end = (ev) => {
+      if (!dragging) return;
+      dragging = false;
       rt.send('w:drag', 'end');
       card.removeEventListener('pointerup', end);
       card.removeEventListener('lostpointercapture', end);
+      // The window has followed the cursor, so it is normally over the card now.
+      const el = ev && ev.clientX != null ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
+      setInside(!!(el && (card.contains(el) || banner.contains(el) || $('well').contains(el))));
     };
     card.addEventListener('pointerup', end);
     card.addEventListener('lostpointercapture', end);
