@@ -24,12 +24,16 @@ your shift, paste your own QGenda calendar link in Settings > Schedule; your
 hourly rate (for the dollar figures) goes in Settings > Money. Both stay on
 your PC, in your settings file.
 
-**Wellness** (right-click > Wellness) has four modes, switched with one click:
-*Easy* (a nudge after 60 or 90 minutes at the desk), *Eyes* (a 20-second
-"look far" every 20 minutes and a real break every hour), *Deep focus* (hold a
-2-hour block with short gaps between studies and earn a reward break) and
-*Off*. Copy any of them to make your own, and export or import modes as
-files. Your reward list stays private: the screen says "Reward time" unless
+**Wellness** (right-click > Wellness) has three modes, switched with one
+click. *Workout* (the default): after every hour at the desk, a card with a
+5 or 10 minute workout, one move a minute. It waits for the study on screen
+to end, then stays until you press Done or Snooze, chimes now and then while
+it waits, and never closes by itself. Start runs a timer through the moves.
+*Light*: nudges only, a 20-second "look far" every 20 minutes and a stand-up
+nudge every hour. *Deep focus*: for grinding, a 2-hour block with short gaps
+between studies earns a reward break, and nothing else interrupts. Each
+mode's numbers can be changed in Wellness settings and put back with one
+button. Your reward list stays private: the screen says "Reward time" unless
 you choose to show the names.
 
 **Goal pace**: with a daily goal and your schedule's shift times, click the

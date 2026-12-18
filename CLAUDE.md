@@ -34,23 +34,38 @@ tone, the line deck), `wellness-lines.js` (the card's lines);
 
 - **Strain is time at the desk**, from physical idle time. A break (idle past
   `breakMs`) is the only thing that clears it; dismissing a card does not.
-- **Modes**: Easy (one nudge), Eyes (a small 20-second "look far" card plus
-  the hourly nudge), Deep focus, Off, and the person's own copies. Built-in
-  modes are read-only; "Copy to make it mine" makes an editable one. Every
-  number is clamped to `MODE_FIELDS`; 0 means off where the field says so.
-  Modes export as `.rtmode` JSON (no rewards, no own lines).
+- **Three modes, no more** (the owner found Easy / Eyes / Deep focus / Off
+  plus own copies made no sense): **Workout** (default), **Light**, **Deep
+  focus**. Each has its own numbers (`MODES[].fields`, clamped, 0 = off where
+  the field says so), changed in place in Settings and reset with "Back to the
+  usual numbers". No copies, no `.rtmode` files. Old saved prefs migrate in
+  `normalize()`: easy -> workout, eyes -> light, off -> focus, an own mode by
+  what it had (blockMin -> focus with its numbers).
+- **The workout card never goes away by itself.** The owner missed workouts
+  because the old card hid itself. Only its own Done / Snooze answer it
+  (close / dismiss / skip do nothing), no other card replaces it (`show()`
+  brings it back instead), it chimes every 5 min while unanswered at the
+  desk, and main lifts it over other topmost windows every 15 s
+  (`showInactive` + `moveTop`, never focus). Its clock is desk time since the
+  last Done: a break pauses it (a walk is not a workout), 30 min away resets
+  it, and when due it waits for the running study to end, 10 min at most.
+  Done logs `workout` to `RadTempo_Focus.csv`. Start runs a timer, a move a
+  minute (`routine()`: legs and upper body alternate, ends on a stretch).
+  Workouts earn no bank points.
 - **A focus block judges the gaps BETWEEN studies, never time inside one.**
   Dictation means long idle stretches inside a study are work. A gap longer
   than `maxGapMin`, or gaps adding up past `totalGapMin`, end the block with a
   gentle note and cost nothing. A break pauses the block (the gap minutes
-  before it are given back); a pause longer than `pauseMin` ends it. Nudges
-  stay quiet during a block.
+  before it are given back); a pause longer than `pauseMin` ends it. Deep
+  focus has no other reminders.
 - **Rewards are private by default**: the card and the widget say "Reward
   time" and the minutes, never the label, unless `showLabel` is on. The log
-  (`RadTempo_Focus.csv`: Date, Time, Kind, Minutes) records `block` or
-  `reward`, never which reward.
+  (`RadTempo_Focus.csv`: Date, Time, Kind, Minutes) records `block`,
+  `reward` or `workout`, never which reward.
 - **The card never takes focus** (dictation goes on) and is never a modal
-  box. Lines are dealt from a shuffled deck saved in the prefs, so none
+  box. Only cards that ask for nothing close by themselves (look far, a
+  confirmation, a waiting reward); the stand-up nudge waits for an answer or
+  a break. Lines are dealt from a shuffled deck saved in the prefs, so none
   repeats until all in that tone were shown, across restarts. Tones: Funny
   (funny + tips), Calm (calm + tips), Just the tip. The person's own lines
   join every tone. Lines stay work-safe and no longer than the card fits

@@ -26,6 +26,17 @@ body { padding: 12px; }
 .btns button:hover { background: rgba(255,255,255,.12); color: var(--ink); }
 .btns button:first-child { background: color-mix(in srgb, var(--c) 26%, transparent); color: var(--ink); }
 
+/* the workout card: taller, with its moves listed under the text */
+.card.tall .main { min-height: 96px; }
+.moves { position: relative; display: flex; flex-wrap: wrap; gap: 5px; margin: 11px 0 0; padding: 0; list-style: none; counter-reset: mv; }
+.moves li { counter-increment: mv; font-size: 11px; font-weight: 650; color: var(--ink2); padding: 3px 8px 3px 6px; border-radius: 7px;
+            background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; transition: background .2s, color .2s; }
+.moves li::before { content: counter(mv); display: inline-block; min-width: 14px; margin-right: 5px; text-align: center; color: var(--mut); font-variant-numeric: tabular-nums; }
+.moves li.cur { color: var(--ink); background: color-mix(in srgb, var(--c) 30%, transparent); box-shadow: inset 0 0 0 1px var(--c); }
+.moves li.cur::before { color: var(--ink); }
+.moves li.past { color: var(--mut); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--c) 70%, transparent); }
+.moves li.past::before { content: '\2713'; color: var(--c); }
+
 /* the small "look far" card */
 .card.small { padding: 13px 15px 12px; }
 .card.small .main { min-height: 64px; gap: 13px; }
@@ -96,6 +107,12 @@ body { padding: 12px; }
 
 @keyframes ring { 0%, 50%, 100% { transform: rotate(0); } 10% { transform: rotate(16deg); } 20% { transform: rotate(-14deg); } 30% { transform: rotate(10deg); } 40% { transform: rotate(-6deg); } }
 .a-bell .bell { transform-origin: 50% 0%; animation: ring 2.6s ease-in-out infinite; }
+
+/* a squat, down and up, slow */
+@keyframes squat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(12px); } }
+@keyframes knees { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.62); } }
+.a-workout .body1 { animation: squat 3.2s ease-in-out infinite; }
+.a-workout .legs { transform-origin: 50% 100%; animation: knees 3.2s ease-in-out infinite; }
 
 @keyframes draw { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
 .a-done .tick { stroke-dasharray: 60; animation: draw .7s var(--ease) .1s both; }

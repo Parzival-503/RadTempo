@@ -49,6 +49,14 @@
        <path class="ln armR" d="M52 36 L70 52"/>
        <path class="ln thin dim" d="M20 92 H80"/>`
     ),
+    workout: S(
+      'a-workout',
+      `<g class="body1"><circle class="ln soft" cx="50" cy="18" r="9"/>
+         <path class="ln" d="M50 28 V52 M50 34 L26 40 M50 34 L74 40"/>
+         <path class="ln thin" d="M20 36 V44 M80 36 V44"/></g>
+       <g class="legs"><path class="ln" d="M50 54 L38 72 L42 90 M50 54 L62 72 L58 90"/></g>
+       <path class="ln thin dim" d="M18 92 H82"/>`
+    ),
     spark: S('a-spark', `${star(50, 50, 30, 'st')}<circle class="ln thin dim" cx="50" cy="50" r="40"/>`),
     reward: S(
       'a-reward',

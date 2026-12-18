@@ -248,14 +248,37 @@ async function main() {
   await sleep(400);
   await shot(menu, '24-menu-wellness');
   const modeLabels = await menu.$$eval('.view:not(.leaving) .item .lb', (els) => els.map((e) => e.textContent));
-  ok(['Easy', 'Eyes', 'Deep focus', 'Off'].every((m) => modeLabels.includes(m)), 'Wellness lists the four modes');
-  await menu.click('.view:not(.leaving) .item:has-text("Preview a card")');
+  ok(
+    ['Workout', 'Light', 'Deep focus'].every((m) => modeLabels.includes(m)) && !['Easy', 'Eyes', 'Off'].some((m) => modeLabels.includes(m)),
+    'Wellness lists the three modes: Workout, Light, Deep focus'
+  );
+  let s0 = await state();
+  ok(s0.view.well && s0.view.well.kind === 'workout' && /^WORKOUT IN \d+ MIN$/.test(s0.view.well.text), 'Workout is the default and the timer counts down to it');
+  await menu.click('.view:not(.leaving) .item:has-text("Work out now")');
   const card = await win(app, (u) => u.includes('/card/'));
   ok(!!card, 'wellness card opens');
   await sleep(900);
   await shot(card, '30-wellness-card');
   const cardText = card ? await card.$eval('#title', (e) => e.textContent) : '';
-  ok(cardText.length > 3 && !!(card && (await card.$('#art svg'))), 'the card has a line and a drawing');
+  const moves = card ? await card.$$eval('#moves li', (e) => e.length) : 0;
+  ok(/workout/i.test(cardText) && moves === 5 && !!(card && (await card.$('#art svg'))), 'the workout card lists five moves under a drawing');
+  ok(card && (await card.$$eval('#btns button', (e) => e.map((b) => b.textContent).join('|'))) === 'Start|Done|Snooze 10 min', 'its buttons are Start, Done and Snooze');
+  await sleep(3000);
+  s0 = await state();
+  ok(s0.card === 'workout' && s0.cardShown, 'the workout card stays up on its own');
+  if (card) {
+    await card.click('#btns button:has-text("Start")');
+    await sleep(1300);
+    await shot(card, '30b-card-workout-run');
+    ok((await card.$$eval('#moves li.cur', (e) => e.length)) === 1 && /MOVE 1 OF 5/.test(await card.$eval('#cat', (e) => e.textContent)), 'Start runs the timer through the moves');
+    await card.click('#btns button:has-text("Done")');
+    await sleep(500);
+    s0 = await state();
+    const flog = fs.existsSync(path.join(dataDir, 'RadTempo_Focus.csv')) ? fs.readFileSync(path.join(dataDir, 'RadTempo_Focus.csv'), 'utf8') : '';
+    ok(s0.card === 'workoutdone' && /,workout,5\b/.test(flog), 'Done logs the workout');
+    ok(s0.view.well && s0.view.well.text === 'WORKOUT IN 60 MIN', 'and the hour starts again');
+    await sleep(5800);
+  }
 
   // Windows can hand focus back a moment after a dialog closes; the menu
   // closes on blur, so a right-click straight after a dialog can be undone.
@@ -433,10 +456,6 @@ async function main() {
     s = await state();
     ok(s.view.well && s.view.well.kind === 'focus' && s.view.well.text === '0:00 / 2:00', 'one click switches to Deep focus and the timer shows the block');
     await shot(wp, '26-panel-wellness-focus');
-    await wp.click('#mcopy');
-    await sleep(400);
-    const mine = await wp.$$eval('.mtile .tag', (e) => e.length);
-    ok(mine === 1, 'Copy to make it mine adds an editable mode');
     const blk = await wp.$('.set[data-f="blockMin"] input');
     if (blk) {
       await blk.fill('90');
@@ -446,6 +465,10 @@ async function main() {
     s = await state();
     ok(s.view.well && s.view.well.text === '0:00 / 1:30', 'an edited block length reaches the timer');
     await shot(widget, '05-widget-focus');
+    await wp.click('#mreset');
+    await sleep(400);
+    s = await state();
+    ok(s.view.well && s.view.well.text === '0:00 / 2:00' && !(await wp.$('#mreset')), 'Back to the usual numbers');
     await wp.click('.tabs [data-t="Rewards"]');
     await sleep(300);
     await wp.click('#radd');
@@ -471,8 +494,26 @@ async function main() {
     await card.click('#btns button').catch(() => {});
     await wp.click('.tabs [data-t="Mode"]');
     await sleep(300);
-    await wp.click('.mtile[data-m="easy"]');
+    await wp.click('.mtile[data-m="workout"]');
+    await sleep(400);
+    await wp.click('[data-chip="lengthMin:10"]');
+    await sleep(400);
+    await shot(wp, '26b-panel-wellness-workout');
+    const wj2 = JSON.parse(fs.readFileSync(path.join(dataDir, 'RadTempo_Wellness.json'), 'utf8'));
+    ok(wj2.mode === 'workout' && wj2.settings.workout.lengthMin === 10, 'the 10-minute chip sets the workout length');
+    await wp.click('#mreset');
     await sleep(300);
+    // An hour at the desk: the timer says the workout is due.
+    await widget.evaluate(() => rt.invoke('e2e:deskMin', 61));
+    await sleep(700);
+    s = await state();
+    ok(s.view.well && s.view.well.kind === 'wdue' && s.view.well.text === 'WORKOUT DUE', 'after an hour at the desk the timer says WORKOUT DUE');
+    await shot(widget, '05b-widget-workout-due');
+    if (s.card === 'workout') {
+      await card.click('#btns button:has-text("Snooze")');
+      await sleep(400);
+    }
+    await widget.evaluate(() => rt.invoke('e2e:deskMin', 0));
     await esc(wp);
   }
 

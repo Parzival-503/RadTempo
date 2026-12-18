@@ -1,5 +1,6 @@
-// The wellness card. Never takes focus (dictation keeps going); it watches
-// for the break instead of asking about it.
+// The wellness card. Never takes focus (dictation keeps going). Nudges watch
+// for the break instead of asking about it; the workout card waits for Done
+// or Snooze.
 (function () {
   const $ = (id) => document.getElementById(id);
   const card = $('card');
@@ -33,6 +34,7 @@
     if (!v) return;
     card.style.setProperty('--c', v.color);
     card.classList.toggle('small', v.size === 'small');
+    card.classList.toggle('tall', v.size === 'tall');
     if (v.art !== art) {
       art = v.art;
       $('art').innerHTML = window.cardArt(v.art);
@@ -55,6 +57,28 @@
     $('cat').textContent = v.cat;
     $('title').textContent = v.title;
     $('body').textContent = v.body;
+    // The workout's moves, the current one lit, the finished ones ticked.
+    const mv = $('moves');
+    if (v.list && v.list.length) {
+      const lk = v.list.join('|');
+      if (mv.dataset.k !== lk) {
+        mv.dataset.k = lk;
+        mv.innerHTML = '';
+        for (const name of v.list) {
+          const li = document.createElement('li');
+          li.textContent = name;
+          mv.appendChild(li);
+        }
+      }
+      [...mv.children].forEach((li, i) => {
+        li.classList.toggle('cur', i === v.cur);
+        li.classList.toggle('past', v.cur >= 0 && i < v.cur);
+      });
+      mv.hidden = false;
+    } else {
+      mv.hidden = true;
+      mv.dataset.k = '';
+    }
     $('meter').style.width = v.meter + '%';
     $('accent').style.width = v.accent + '%';
     $('foot').textContent = v.foot;

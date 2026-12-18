@@ -72,19 +72,16 @@ function buildMenu(ctx) {
   ];
 
   // Modes switch in place with one click; the menu stays open.
-  const W = well || { mode: 'easy', modes: [], ready: 0 };
+  const W = well || { mode: 'workout', modes: [], ready: 0 };
   const wellSub = [
     { label: 'Mode', section: true },
     ...W.modes.map((m) => ({ id: 'well:mode:' + m.id, label: m.name, check: 'radio', on: m.id === W.mode })),
     sep,
     ...(W.ready > 0 ? [{ id: 'well:reward', label: 'Take my reward break', icon: 'gift', hint: `${W.ready} ready` }] : []),
+    ...(W.mode === 'workout' ? [{ id: 'well:workout', label: 'Work out now', icon: 'dumbbell' }] : []),
     { id: 'well:status', label: 'Where am I?', icon: 'gauge' },
     { id: 'well:settings', label: 'Wellness settings…', icon: 'sliders' },
-    ...(W.mode === 'easy'
-      ? [sep, { label: 'Easy: nudge after', section: true }, ...[60, 90].map((m) => ({ id: 'well:min:' + m, label: `${m} min at the desk`, check: 'radio', on: cfg.wellnessMinutes === m }))]
-      : []),
     sep,
-    { id: 'well:preview', label: 'Preview a card', icon: 'bell' },
     { id: 'well:reset', label: 'Reset strain', icon: 'refresh' },
   ];
 

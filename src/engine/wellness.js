@@ -1,26 +1,32 @@
 // Wellness: strain is time at the desk, measured from physical keyboard and
 // mouse presence, never clock time and never sign events. You are on a break
 // after BREAK_MIN of continuous absence; every other moment accrues strain.
-// A break is the ONLY thing that clears strain - clicking the card does not.
-// The card watches for the break instead of asking about it.
 //
-// On top of that sit the modes (wellness-prefs.js):
-//   - the break nudge after N minutes of strain (Easy, Eyes, own modes)
-//   - a 20-second "look far" every N minutes (Eyes)
-//   - focus blocks (Deep focus): hold a block of work whose gaps BETWEEN
-//     studies stay short and earn a reward break. Time inside a study is never
-//     judged: dictation means long stretches with no keyboard or mouse are
-//     real work, and judging the read itself would reward speed, which this
-//     app never does. A break (physically away) pauses the block instead of
-//     ending it, up to the mode's limit. Losing a block costs nothing; the
-//     next one starts with the next study.
+// Three modes (wellness-prefs.js):
+//   - Workout: a 5-10 minute workout every hour AT THE DESK. Its clock is
+//     desk time since the last workout; only Done resets it (a walk to the
+//     printer is not a workout), and an absence of 30 min or more starts it
+//     again (you were not sitting). The card waits for the study on screen
+//     to end, up to 10 min, then STAYS until Done or Snooze. It never goes
+//     away by itself: a workout that hides itself gets missed.
+//   - Light: a 20-second "look far" and an hourly stand-up nudge. A break
+//     (physically away) answers the nudge.
+//   - Deep focus: focus blocks. A block judges the gaps BETWEEN studies,
+//     never time inside one: dictation means long stretches with no keyboard
+//     or mouse are real work, and judging the read itself would reward speed,
+//     which this app never does. A break pauses the block instead of ending
+//     it, up to the mode's limit. Losing a block costs nothing. A held block
+//     earns a reward break.
 
 const { clockTime, isoDate } = require('./util');
 const P = require('./wellness-prefs');
 const { REWARD_LINES } = require('./wellness-lines');
 
-const SNOOZE_MS = 900000; // extra strain before re-nudging when no break was taken
-const CARD_MS = 45000; // the card lingers at least this long before auto-hiding
+const SNOOZE_MS = 900000; // Light: extra strain before re-nudging when no break was taken
+const AWAY_RESET_MS = 30 * 60000; // Workout: this long away and the hour starts again
+const STUDY_WAIT_MS = 10 * 60000; // Workout: wait at most this long for the study on screen to end
+const RECHIME_MS = 5 * 60000; // Workout: chime again while it is unanswered and you are at the desk
+const MOVE_MS = 60000; // one workout move
 
 const CATS = {
   EYES: { name: 'EYES', color: '#3987E5', art: 'eyes' },
@@ -32,6 +38,7 @@ const CATS = {
 };
 const FOCUS_C = '#9085E9';
 const REWARD_C = '#12B26A';
+const WORKOUT_C = '#E8743B';
 
 const hm = (ms) => {
   const m = Math.floor(Math.max(0, ms) / 60000);
@@ -41,6 +48,7 @@ const ms2 = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
+const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
 function createWellness({
   cfg,
@@ -51,6 +59,7 @@ function createWellness({
   prefsStore = null,
   onLog = () => {},
   onNote = () => {},
+  loggedToday = null, // (kind) => how many of that kind the log holds for today
   rand = Math.random,
 }) {
   let prefs = P.normalize(prefsStore ? prefsStore.load() : null);
@@ -66,13 +75,14 @@ function createWellness({
     lastBreak: '',
     breaksToday: 0,
     breaksDate: '',
-    card: null, // { mode, at, done, doneAt, line, chimed }
+    card: null, // { mode, at, done, doneAt, line, chimed, preview, ... }
     focus: { active: false, progMs: 0, gapMs: 0, curGapMs: 0, awayMs: 0, paused: false, startedAt: 0 },
     reward: null, // { endsAt, min, label, startedAt }
+    workout: { deskMs: 0, snoozeUntil: 0, snoozes: 0, waitMs: 0, today: 0, date: '' },
     lastNote: '',
   };
 
-  const mode = () => P.findMode(prefs, cfg, prefs.mode);
+  const mode = () => P.modeOf(prefs);
   const nudgeLimit = () => mode().nudgeMin * 60000;
   st.nextMs = nudgeLimit();
   const today = () => isoDate(new Date(now()));
@@ -81,6 +91,15 @@ function createWellness({
     prefs.ready = { date: today(), n: Math.max(0, n) };
     savePrefs();
   };
+  const workoutsToday = () => {
+    const W = st.workout;
+    if (W.date !== today()) {
+      W.date = today();
+      W.today = loggedToday ? loggedToday('workout') || 0 : 0;
+    }
+    return W.today;
+  };
+  const isWorkoutCard = () => !!(st.card && st.card.mode === 'workout');
 
   function creditBreak() {
     st.strainMs = 0;
@@ -169,9 +188,75 @@ function createWellness({
     if (F.progMs >= m.blockMin * 60000) earnFocus();
   }
 
-  const inBlock = () => st.focus.active && !st.focus.paused;
+  // ---------------------------------------------------------- the workout
+
+  function workoutTick(delta, idle) {
+    const m = mode();
+    if (!(m.everyMin > 0)) return;
+    const W = st.workout;
+    const away = idle >= cfg.breakMs;
+    if (isWorkoutCard()) {
+      // Up and unanswered: it stays. Note how long you were away, so it can
+      // ask "did you get it in?" when you come back.
+      if (away) st.card.awayMax = Math.max(st.card.awayMax || 0, idle);
+      return;
+    }
+    if (idle >= AWAY_RESET_MS) {
+      W.deskMs = 0;
+      W.waitMs = 0;
+      return;
+    }
+    if (away) return;
+    W.deskMs += delta;
+    if (st.reward || W.deskMs < m.everyMin * 60000 || now() < W.snoozeUntil) return;
+    // Due. Let the study on screen finish first, but not forever.
+    if (studyRunning() && W.waitMs < STUDY_WAIT_MS) {
+      W.waitMs += delta;
+      return;
+    }
+    W.waitMs = 0;
+    show('workout');
+  }
+
+  // Where the guided timer is: which move, how far into it, finished or not.
+  function workoutRun(c) {
+    if (!c.run) return null;
+    const el = now() - c.run.startedAt + c.run.skipMs;
+    const total = c.moves.length * MOVE_MS;
+    if (el >= total) return { idx: c.moves.length, left: 0, el: total, total, finished: true };
+    const idx = Math.floor(el / MOVE_MS);
+    return { idx, left: MOVE_MS - (el - idx * MOVE_MS), el, total, finished: false };
+  }
+
+  function workoutDone() {
+    const c = st.card;
+    const m = mode();
+    if (c && c.preview) return hide();
+    const W = st.workout;
+    workoutsToday();
+    W.today++;
+    W.deskMs = 0;
+    W.snoozeUntil = 0;
+    W.snoozes = 0;
+    W.waitMs = 0;
+    onLog('workout', m.lengthMin || (c && c.moves ? c.moves.length : 5));
+    if (st.strainMs > 0) creditBreak();
+    st.card = { mode: 'workoutdone', at: now(), done: false, doneAt: now(), line: null, chimed: true };
+    onCard('show', cardView());
+  }
+
+  function workoutSnooze() {
+    const c = st.card;
+    if (c && c.preview) return hide();
+    const W = st.workout;
+    W.snoozes++;
+    W.snoozeUntil = now() + (mode().snoozeMin || 10) * 60000;
+    hide();
+  }
 
   // ---------------------------------------------------------- the clock
+
+  const inBlock = () => st.focus.active && !st.focus.paused;
 
   // Every 5 s for the whole session.
   function tick() {
@@ -186,8 +271,10 @@ function createWellness({
     if (delta > 15000) delta = 15000; // sleep/resume must not dump an hour into strain
     focusTick(delta);
     if (st.reward && now() >= st.reward.endsAt) endReward('timeup');
+    const idle = idleMs();
+    workoutTick(delta, idle);
     const m = mode();
-    if (idleMs() >= cfg.breakMs) {
+    if (idle >= cfg.breakMs) {
       if (st.strainMs > 0) {
         creditBreak();
         if (st.card && (st.card.mode === 'nudge' || st.card.mode === 'status')) st.card.done = true;
@@ -200,7 +287,6 @@ function createWellness({
       st.eyesMs = 0;
       show('eyes');
     }
-    // Nudges stay quiet while a focus block is running: the block's end is the break.
     if (m.nudgeMin > 0 && st.strainMs >= st.nextMs && !st.card && !st.reward && !(m.blockMin > 0 && inBlock())) {
       st.nextMs = st.strainMs + SNOOZE_MS;
       show('nudge');
@@ -213,7 +299,7 @@ function createWellness({
     if (readyCount() < 1) return false;
     const list = prefs.rewards;
     const pick = list[i] || null;
-    const min = pick ? pick.min : mode().rewardMin || 10;
+    const min = pick ? pick.min : mode().rewardMin || P.defaultsFor('focus').rewardMin;
     setReady(readyCount() - 1);
     st.reward = { endsAt: now() + min * 60000, min, label: pick ? pick.label : '', startedAt: now() };
     resetFocus();
@@ -232,9 +318,26 @@ function createWellness({
   // ---------------------------------------------------------- the card
 
   function show(kind) {
+    // A workout card that is waiting for an answer is never replaced: asking
+    // for anything else brings it back to the front instead.
+    if (isWorkoutCard() && !st.card.preview && kind !== 'workout' && kind !== 'workoutpreview') {
+      onCard('show', cardView());
+      return;
+    }
     let line = null;
-    const preview = kind === 'rewardpreview';
-    if (preview) kind = 'reward';
+    let preview = false;
+    if (kind === 'rewardpreview') {
+      preview = true;
+      kind = 'reward';
+    }
+    if (kind === 'workoutpreview') {
+      preview = true;
+      kind = 'workout';
+    }
+    if (kind === 'workout' && isWorkoutCard()) {
+      onCard('show', cardView());
+      return;
+    }
     if (kind === 'nudge' || kind === 'eyes') {
       const r = P.deal(prefs, kind === 'eyes' ? 'eyes' : 'card', rand);
       line = r.line;
@@ -244,6 +347,10 @@ function createWellness({
     }
     if (kind === 'reward' && readyCount() < 1 && !preview) kind = 'status';
     st.card = { mode: kind, at: now(), done: false, doneAt: 0, line, chimed: false, preview };
+    if (kind === 'workout') {
+      const len = mode().lengthMin || P.defaultsFor('workout').lengthMin;
+      Object.assign(st.card, { moves: P.routine(len, rand), run: null, awayMax: 0, lastChime: 0, lastIdx: -1 });
+    }
     onCard('show', cardView());
   }
 
@@ -257,6 +364,23 @@ function createWellness({
   function button(id) {
     const c = st.card;
     if (!c) return;
+    if (c.mode === 'workout') {
+      // Only its own buttons answer it; nothing else closes it.
+      if (id === 'wdone') return workoutDone();
+      if (id === 'wsnooze') return workoutSnooze();
+      if (id === 'wstart') {
+        c.run = { startedAt: now(), skipMs: 0 };
+        c.awayMax = 0;
+        c.lastIdx = 0;
+        return onCard('show', cardView());
+      }
+      if (id === 'wnext' && c.run) {
+        const r = workoutRun(c);
+        if (r && !r.finished) c.run.skipMs += r.left;
+        return onCard('show', cardView());
+      }
+      return;
+    }
     if (id === 'snooze') {
       if (c.mode === 'nudge' && !c.done) st.nextMs = st.strainMs + SNOOZE_MS;
       return hide();
@@ -271,12 +395,15 @@ function createWellness({
   }
 
   // Every 250 ms while the card is up. Returns the view, or null once hidden.
+  // Only cards that asked for nothing go by themselves: a confirmation, the
+  // 20-second look far, a reward that waits on the timer. The workout card
+  // and the stand-up nudge wait for an answer.
   function cardTick() {
     const c = st.card;
     if (!c) return null;
     const age = now() - c.at;
     const idle = idleMs();
-    if (c.done) {
+    if (c.done || c.mode === 'workoutdone') {
       if (!c.doneAt) c.doneAt = now();
       if (now() - c.doneAt > 5000) {
         hide();
@@ -318,19 +445,14 @@ function createWellness({
       }
       return cardView();
     }
-    // Auto-hide only once you are demonstrably back and ignoring it; a fixed
-    // timer would close it mid-break, right before the break completes.
-    if ((age > CARD_MS && idle < 5000) || age > cfg.breakMs + 600000) {
-      hide();
-      return null;
-    }
+    if (c.mode === 'workout' && idle >= cfg.breakMs) c.awayMax = Math.max(c.awayMax || 0, idle);
     return cardView();
   }
 
   function rewardChoices() {
     const list = prefs.rewards;
-    const m = mode();
-    if (!list.length) return [{ id: 'go', label: `Start ${m.rewardMin || 10} min` }];
+    const rm = mode().rewardMin || P.defaultsFor('focus').rewardMin;
+    if (!list.length) return [{ id: 'go', label: `Start ${rm} min` }];
     if (prefs.showLabel) return list.slice(0, 3).map((r, i) => ({ id: 'reward:' + i, label: `${r.label} · ${r.min} min` }));
     // Private: only the lengths show, one button per distinct length.
     const seen = new Set();
@@ -343,6 +465,101 @@ function createWellness({
     return out;
   }
 
+  function workoutView(c) {
+    const m = mode();
+    const W = st.workout;
+    const n = c.moves.length;
+    const idle = idleMs();
+    const snooze = `Snooze ${m.snoozeMin || 10} min`;
+    // Chime when it opens, and again every few minutes while it is
+    // unanswered and you are at the desk; a chime per move while the timer runs.
+    let chime = false;
+    if (prefs.chime && !c.preview) {
+      if (!c.chimed) {
+        c.chimed = true;
+        c.lastChime = now();
+        chime = true;
+      } else if (!c.run && idle < cfg.breakMs && now() - c.lastChime >= RECHIME_MS) {
+        c.lastChime = now();
+        chime = true;
+      }
+    }
+    const list = c.moves.map((x) => x.name);
+    const deskMin = Math.round(W.deskMs / 60000);
+    const r = workoutRun(c);
+    if (r) {
+      if (prefs.chime && r.idx !== c.lastIdx) {
+        c.lastIdx = r.idx;
+        chime = true;
+      }
+      if (r.finished) {
+        return {
+          mode: 'workout',
+          size: 'tall',
+          art: 'done',
+          color: WORKOUT_C,
+          cat: `WORKOUT  •  ${n} MOVES`,
+          title: 'All done. Press Done to log it.',
+          body: 'That is the hour reset. Nice work.',
+          list,
+          cur: n,
+          meter: 100,
+          accent: 100,
+          foot: '',
+          chime,
+          buttons: [{ id: 'wdone', label: 'Done' }],
+        };
+      }
+      const mv = c.moves[r.idx];
+      return {
+        mode: 'workout',
+        size: 'tall',
+        art: 'workout',
+        color: WORKOUT_C,
+        cat: `WORKOUT  •  MOVE ${r.idx + 1} OF ${n}`,
+        title: `${mv.name} · ${ms2(r.left)}`,
+        body: mv.how,
+        list,
+        cur: r.idx,
+        meter: Math.round((r.el / r.total) * 100),
+        accent: 100,
+        foot: r.idx + 1 < n ? `Next: ${c.moves[r.idx + 1].name}` : 'Last one.',
+        chime,
+        buttons: [
+          { id: 'wdone', label: 'Done' },
+          { id: 'wnext', label: 'Next move' },
+        ],
+      };
+    }
+    const back = (c.awayMax || 0) >= Math.max(cfg.breakMs, (m.lengthMin || 5) * 60000) && idle < cfg.breakMs;
+    const snoozed = W.snoozes ? ` Snoozed ${times(W.snoozes)} so far.` : '';
+    return {
+      mode: 'workout',
+      size: 'tall',
+      art: back ? 'bell' : 'workout',
+      color: WORKOUT_C,
+      cat: c.preview ? 'WORKOUT  •  A PREVIEW' : `WORKOUT  •  ${deskMin} MIN AT THE DESK`,
+      title: back ? 'Welcome back. Did you get it in?' : `Time for your ${n}-minute workout`,
+      body: back ? 'Press Done if you worked out while you were away.' : `${n} moves, a minute each. Start runs a timer that calls out each move.`,
+      list,
+      cur: -1,
+      meter: Math.min(100, Math.round((Math.min(idle, n * MOVE_MS) / (n * MOVE_MS)) * 100)),
+      accent: 100,
+      foot: c.preview ? 'A preview: nothing is logged.' : `This card stays until you press Done or Snooze.${snoozed}`,
+      chime,
+      buttons: back
+        ? [
+            { id: 'wdone', label: 'Done' },
+            { id: 'wsnooze', label: `Not yet · ${snooze.toLowerCase()}` },
+          ]
+        : [
+            { id: 'wstart', label: 'Start' },
+            { id: 'wdone', label: 'Done' },
+            { id: 'wsnooze', label: snooze },
+          ],
+    };
+  }
+
   function cardView() {
     const c = st.card;
     if (!c) return null;
@@ -350,6 +567,23 @@ function createWellness({
     const mins = Math.round(st.strainMs / 60000);
     const m = mode();
     const meter = c.done ? 100 : Math.min(100, Math.round((idle / cfg.breakMs) * 100));
+    if (c.mode === 'workout') return workoutView(c);
+    if (c.mode === 'workoutdone') {
+      const n = workoutsToday();
+      return {
+        mode: 'workoutdone',
+        size: 'big',
+        art: 'done',
+        color: '#0CA30C',
+        cat: 'WORKOUT LOGGED',
+        title: n === 1 ? 'First workout today' : `Workout ${n} today`,
+        body: `The next one is ${m.everyMin || 60} min of desk time away.`,
+        meter: 100,
+        accent: 100,
+        foot: '',
+        buttons: [{ id: 'close', label: 'Nice' }],
+      };
+    }
     if (c.done) {
       return {
         mode: 'done',
@@ -383,6 +617,7 @@ function createWellness({
         buttons: [{ id: 'skip', label: 'Skip' }],
       };
     }
+    const rm = m.rewardMin || P.defaultsFor('focus').rewardMin;
     if (c.mode === 'reward') {
       const n = readyCount();
       return {
@@ -391,7 +626,7 @@ function createWellness({
         art: 'reward',
         color: REWARD_C,
         cat: 'FOCUS BLOCK COMPLETE',
-        title: `Reward unlocked: ${m.rewardMin || 10} minutes`,
+        title: `Reward unlocked: ${rm} minutes`,
         body: (c.line && c.line.body) || 'Focus held. Your reward is ready.',
         meter: 100,
         accent: 100,
@@ -439,6 +674,13 @@ function createWellness({
     if (c.mode === 'status') {
       const lim = nudgeLimit();
       const lines = [];
+      if (m.everyMin > 0) {
+        const W = st.workout;
+        const left = Math.max(0, Math.ceil((m.everyMin * 60000 - W.deskMs) / 60000));
+        lines.push(W.deskMs >= m.everyMin * 60000 ? 'A workout is due.' : `Next workout in ${left} min at the desk.`);
+        const n = workoutsToday();
+        lines.push(`${n} ${n === 1 ? 'workout' : 'workouts'} today.`);
+      }
       if (m.blockMin > 0) {
         const F = st.focus;
         if (F.active) {
@@ -447,25 +689,25 @@ function createWellness({
               ` This gap ${ms2(F.curGapMs)} of ${m.maxGapMin}:00${m.totalGapMin > 0 ? `; gaps so far ${Math.round(F.gapMs / 60000)} of ${m.totalGapMin} min` : ''}.`
           );
         } else lines.push('A focus block starts with your next study.');
-        const n = readyCount();
-        if (n) lines.push(`${n} reward ${n === 1 ? 'break' : 'breaks'} ready.`);
       }
+      const n = readyCount();
+      if (n) lines.push(`${n} reward ${n === 1 ? 'break' : 'breaks'} ready.`);
       if (m.nudgeMin > 0) {
         const left = Math.max(0, Math.round((lim - st.strainMs) / 60000));
-        lines.push(st.strainMs >= lim ? `You are past the ${m.nudgeMin}-minute mark. A break is due.` : `${left} min of desk time until the next nudge.`);
-      } else if (!(m.blockMin > 0) && !(m.eyesMin > 0)) lines.push('Reminders are off in this mode.');
+        lines.push(st.strainMs >= lim ? `You are past the ${m.nudgeMin}-minute mark. Time to stand up.` : `${left} min of desk time until the stand-up nudge.`);
+      }
       lines.push(`Last break ${st.lastBreak || 'not yet today'}, ${st.breaksToday} today.`);
       return {
         mode: 'status',
         size: 'big',
-        art: m.blockMin > 0 ? 'focus' : 'gauge',
-        color: m.blockMin > 0 ? FOCUS_C : '#3987E5',
+        art: m.blockMin > 0 ? 'focus' : m.everyMin > 0 ? 'workout' : 'gauge',
+        color: m.blockMin > 0 ? FOCUS_C : m.everyMin > 0 ? WORKOUT_C : '#3987E5',
         cat: `WELLNESS   •   ${m.name.toUpperCase()}`,
         title: `${mins} min at the desk`,
         body: lines.join('  '),
         meter,
         accent: lim > 0 ? Math.min(100, Math.round((st.strainMs / lim) * 100)) : 0,
-        foot: `Away ${ms2(idle)} of ${ms2(cfg.breakMs)} - stay away and the strain clears.`,
+        foot: `Away ${ms2(idle)} of ${ms2(cfg.breakMs)} counts as a break.`,
         buttons: [...(readyCount() > 0 ? [{ id: 'later', label: 'Close' }, ...rewardChoices()] : [{ id: 'close', label: 'Close' }])],
       };
     }
@@ -483,14 +725,14 @@ function createWellness({
       accent: 100,
       foot: `Step away for ${ms2(cfg.breakMs)} and this clears itself. ${ms2(idle)} so far.`,
       buttons: [
+        { id: 'close', label: 'Done' },
         { id: 'snooze', label: `Snooze ${SNOOZE_MS / 60000} min` },
-        { id: 'dismiss', label: 'Dismiss' },
       ],
     };
   }
 
-  // What the timer widget shows: the focus bar, a waiting reward, or a
-  // running reward break. null = nothing (most modes).
+  // What the timer widget shows: a running or waiting reward, the focus bar,
+  // or the workout countdown. null = nothing (Light).
   function widgetView() {
     const m = mode();
     if (st.reward) {
@@ -498,7 +740,16 @@ function createWellness({
       return { kind: 'reward', text: ms2(left), pct: Math.round((1 - left / (st.reward.min * 60000)) * 100) };
     }
     const n = readyCount();
-    if (n > 0) return { kind: 'ready', n, min: m.rewardMin || 10 };
+    if (n > 0) return { kind: 'ready', n, min: m.rewardMin || P.defaultsFor('focus').rewardMin };
+    if (m.everyMin > 0) {
+      const W = st.workout;
+      const every = m.everyMin * 60000;
+      if (W.deskMs >= every || isWorkoutCard()) {
+        const snoozed = !isWorkoutCard() && now() < W.snoozeUntil;
+        return { kind: 'wdue', snoozed, text: snoozed ? `WORKOUT IN ${Math.ceil((W.snoozeUntil - now()) / 60000)} MIN` : 'WORKOUT DUE', pct: 100 };
+      }
+      return { kind: 'workout', text: `WORKOUT IN ${Math.ceil((every - W.deskMs) / 60000)} MIN`, pct: Math.round((W.deskMs / every) * 100) };
+    }
     if (!(m.blockMin > 0)) return null;
     const F = st.focus;
     const block = m.blockMin * 60000;
@@ -512,63 +763,46 @@ function createWellness({
     };
   }
 
+  // Clicking the wellness tab on the timer: whatever needs you first.
+  function open() {
+    if (isWorkoutCard()) return onCard('show', cardView());
+    if (readyCount() > 0) return show('reward');
+    const m = mode();
+    if (m.everyMin > 0 && st.workout.deskMs >= m.everyMin * 60000) return show('workout');
+    show('status');
+  }
+
   // ---------------------------------------------------------- settings
 
   function setMode(id) {
-    const all = P.allModes(prefs, cfg);
-    if (!all.some((m) => m.id === id)) return false;
+    if (!P.MODE_IDS.includes(id)) return false;
+    if (id === prefs.mode) return true;
     prefs.mode = id;
     savePrefs();
     resetFocus();
+    Object.assign(st.workout, { deskMs: 0, snoozeUntil: 0, snoozes: 0, waitMs: 0 });
+    if (st.card && !st.card.preview && st.card.mode !== 'rewardrun') hide();
     st.nextMs = Math.max(st.strainMs, nudgeLimit());
     if (mode().nudgeMin > 0 && st.strainMs >= nudgeLimit()) st.nextMs = st.strainMs + 60000;
     return true;
   }
 
-  function copyMode(id) {
-    const src = P.findMode(prefs, cfg, id);
-    const m = P.cleanMode(src);
-    m.id = P.newModeId(prefs);
-    m.name = P.uniqueName(prefs, cfg, src.builtin ? `My ${src.name.toLowerCase()}` : `${src.name} copy`);
-    if (prefs.custom.length >= 12) return null;
-    prefs.custom.push(m);
-    prefs.mode = m.id;
+  // One number of one mode, kept in its range.
+  function setValue(id, key, value) {
+    if (!P.MODE_IDS.includes(id)) return false;
+    const next = P.cleanSettings(id, { ...prefs.settings[id], [key]: value });
+    prefs.settings[id] = next;
     savePrefs();
-    resetFocus();
-    return m.id;
-  }
-
-  function saveMode(raw) {
-    const i = prefs.custom.findIndex((m) => m.id === raw.id);
-    if (i < 0) return { error: 'Only your own modes can be changed. Copy a built-in one first.' };
-    const m = P.cleanMode({ ...raw, id: prefs.custom[i].id });
-    const clash = P.allModes(prefs, cfg).some((x) => x.id !== m.id && x.name.toLowerCase() === m.name.toLowerCase());
-    if (clash) m.name = P.uniqueName({ ...prefs, custom: prefs.custom.filter((x) => x.id !== m.id) }, cfg, m.name);
-    prefs.custom[i] = m;
-    savePrefs();
-    if (prefs.mode === m.id) st.nextMs = Math.max(st.strainMs + 60000, nudgeLimit());
-    return { ok: true };
-  }
-
-  function deleteMode(id) {
-    const i = prefs.custom.findIndex((m) => m.id === id);
-    if (i < 0) return false;
-    prefs.custom.splice(i, 1);
-    if (prefs.mode === id) prefs.mode = 'easy';
-    savePrefs();
+    if (prefs.mode === id) st.nextMs = Math.max(st.strainMs + 60000, nudgeLimit());
     return true;
   }
 
-  function importMode(text) {
-    const r = P.importMode(text);
-    if (r.error) return r;
-    if (prefs.custom.length >= 12) return { error: 'You have 12 modes of your own already. Delete one first.' };
-    const m = r.mode;
-    m.id = P.newModeId(prefs);
-    m.name = P.uniqueName(prefs, cfg, m.name);
-    prefs.custom.push(m);
+  function resetMode(id) {
+    if (!P.MODE_IDS.includes(id)) return false;
+    prefs.settings[id] = P.defaultsFor(id);
     savePrefs();
-    return { ok: true, id: m.id, name: m.name };
+    if (prefs.mode === id) st.nextMs = Math.max(st.strainMs + 60000, nudgeLimit());
+    return true;
   }
 
   function setRewards({ rewards, showLabel, chime }) {
@@ -584,22 +818,25 @@ function createWellness({
     savePrefs();
   }
 
-  // Easy follows the 60 / 90 choice in the menu.
+  // The classic's 60 / 90 minute setting; the app's modes carry their own.
   function setInterval(mins) {
     cfg.wellnessMinutes = mins;
-    st.nextMs = mins * 60000;
   }
 
   function newDay() {
     st.breaksToday = 0;
     st.breaksDate = today();
     resetFocus();
+    // Yesterday's unanswered workout is not today's.
+    Object.assign(st.workout, { deskMs: 0, snoozeUntil: 0, snoozes: 0, waitMs: 0 });
+    if (isWorkoutCard()) hide();
   }
 
   // The data folder moved: its own prefs come with it.
   function reload() {
     const was = prefs.mode;
     prefs = P.normalize(prefsStore ? prefsStore.load() : null);
+    st.workout.date = '';
     if (prefs.mode !== was) {
       resetFocus();
       st.nextMs = Math.max(st.strainMs + 60000, nudgeLimit());
@@ -611,9 +848,7 @@ function createWellness({
     show,
     hide,
     button,
-    // kept for callers of the old two-button card
-    buttonA: () => button(st.card && st.card.mode === 'nudge' ? 'snooze' : 'close'),
-    buttonB: hide,
+    open,
     cardTick,
     cardView,
     widgetView,
@@ -624,17 +859,15 @@ function createWellness({
     startReward,
     endReward,
     setMode,
-    copyMode,
-    saveMode,
-    deleteMode,
-    importMode,
-    exportMode: (id) => P.exportMode(P.findMode(prefs, cfg, id)),
+    setValue,
+    resetMode,
     setRewards,
     setCard,
     mode,
-    modes: () => P.allModes(prefs, cfg),
+    modes: () => P.allModes(prefs),
     prefs: () => prefs,
     readyCount,
+    workoutsToday,
     state: st,
     isOpen: () => !!st.card,
   };
@@ -642,4 +875,4 @@ function createWellness({
 
 const PROMPTS = require('./wellness-lines').LINES.map(([cat, , title, body]) => [cat, title, body]);
 
-module.exports = { createWellness, PROMPTS, CATS, SNOOZE_MS };
+module.exports = { createWellness, PROMPTS, CATS, SNOOZE_MS, AWAY_RESET_MS, STUDY_WAIT_MS };

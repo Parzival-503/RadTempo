@@ -162,6 +162,9 @@ pre.mono { font-family: var(--mono); font-size: 11px; color: var(--ink2); white-
 .mtile b { color: var(--ink); font-size: 13px; }
 .mtile span { font-size: 11px; color: var(--mut); line-height: 1.4; }
 .mtile .tag { background: rgba(144,133,233,.2); color: #b9b2ff; }
+.mtiles.three { grid-template-columns: repeat(3, 1fr); }
+.mtile.wm b { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.mtile.wm b svg.i { width: 15px; height: 15px; color: #b9b2ff; }
 .rws { display: grid; gap: 6px; margin: 8px 0; }
 .rw { display: flex; gap: 8px; align-items: center; }
 .rw .inp { height: 32px; font-size: 13px; padding: 0 10px; border-radius: 9px; }

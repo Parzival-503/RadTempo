@@ -89,7 +89,8 @@
   $('ivuStat').onclick = () => rt.send('w:action', 'breakdown');
   $('well').onclick = () => rt.send('w:action', 'well');
 
-  // The wellness tab: focus block progress, a reward waiting, a reward break.
+  // The wellness tab: the workout countdown or a workout due, focus block
+  // progress, a reward waiting, a reward break.
   function renderWell(w) {
     const el = $('well');
     if (!w) {
@@ -120,6 +121,15 @@
       ic = 'gift';
       text = w.n > 1 ? `${w.n} REWARDS READY` : `REWARD READY · ${w.min} MIN`;
       tip = 'You earned a reward break. Click to take it.';
+    } else if (w.kind === 'workout') {
+      ic = 'dumbbell';
+      text = w.text;
+      tip = 'Workout mode: desk time until the next workout. Click for details.';
+    } else if (w.kind === 'wdue') {
+      ic = 'dumbbell';
+      text = w.text;
+      if (w.snoozed) cls = 'wdue snoozed';
+      tip = w.snoozed ? 'Workout snoozed. Click to do it now.' : 'Your workout is due. Click to open the card.';
     } else if (w.kind === 'reward') {
       ic = 'clock';
       text = 'REWARD ' + w.text;

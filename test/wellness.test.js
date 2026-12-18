@@ -1,7 +1,9 @@
-// Wellness modes, focus blocks, reward breaks and the line deck, on a fake
-// clock. The rules pinned here are the design: gaps BETWEEN studies are what
-// a focus block judges, never the time inside one; a break pauses a block;
-// losing one costs nothing; the reward stays private.
+// Wellness: the three modes, the workout card, focus blocks, reward breaks and
+// the line deck, on a fake clock. The rules pinned here are the design: the
+// workout card never goes away by itself, only Done or Snooze; its clock is
+// desk time and only Done resets it; gaps BETWEEN studies are what a focus
+// block judges, never the time inside one; a break pauses a block; losing one
+// costs nothing; the reward stays private.
 const test = require('node:test');
 const assert = require('node:assert');
 
@@ -21,6 +23,7 @@ function rig(prefs = {}, opts = {}) {
   const notes = [];
   let saved = { ...P.defaultsPrefs(), ...prefs };
   const cfg = { wellnessMinutes: 90, breakMs: 2 * MIN, ...(opts.cfg || {}) };
+  let logged = 0;
   let seed = 7;
   const w = createWellness({
     cfg,
@@ -31,6 +34,7 @@ function rig(prefs = {}, opts = {}) {
     prefsStore: { load: () => JSON.parse(JSON.stringify(saved)), save: (p) => (saved = JSON.parse(JSON.stringify(p))) },
     onLog: (k, m) => logs.push([k, m]),
     onNote: (x) => notes.push(x),
+    loggedToday: () => logged,
     rand: () => ((seed = (seed * 16807) % 2147483647) / 2147483647),
   });
   // advance the clock in 5-second ticks, as main does
@@ -92,22 +96,26 @@ test('the deck never repeats a line until every line in the tone was shown, acro
   assert.strictEqual(own[own.length - 1].body, 'Three chords.');
 });
 
-test('Easy: a nudge after 90 min of desk time; a break clears it', () => {
-  const r = rig();
-  r.run(89 * MIN);
+test('Light: a stand-up nudge after 60 min of desk time; it stays until answered or a break clears it', () => {
+  const r = rig({ mode: 'light', settings: { light: { eyesMin: 0, eyesSec: 20, nudgeMin: 60 } } });
+  r.run(59 * MIN);
   assert.ok(!r.w.isOpen());
   r.run(2 * MIN);
   assert.ok(r.w.isOpen() && r.w.state.card.mode === 'nudge');
   const v = r.w.cardView();
-  assert.ok(v.title && v.body && v.art && v.buttons.length === 2);
+  assert.ok(v.title && v.body && v.art);
+  assert.deepStrictEqual(v.buttons.map((b) => b.id), ['close', 'snooze']);
+  // Ignored at the desk for an hour: still there.
+  r.run(60 * MIN, () => r.w.cardTick());
+  assert.strictEqual(r.w.state.card && r.w.state.card.mode, 'nudge');
   r.set({ idle: 3 * MIN });
   r.run(10000);
   assert.strictEqual(r.w.state.strainMs, 0);
   assert.strictEqual(r.w.cardView().mode, 'done');
 });
 
-test('Eyes: a 20-second look-far card every 20 minutes, small, and it goes by itself', () => {
-  const r = rig({ mode: 'eyes' });
+test('Light: a 20-second look-far card every 20 minutes, small, and it goes by itself', () => {
+  const r = rig({ mode: 'light' });
   r.run(20 * MIN);
   assert.strictEqual(r.w.state.card.mode, 'eyes');
   const v = r.w.cardView();
@@ -204,26 +212,226 @@ test('Reward break: private by default, timed, chimes once, logged without its n
   assert.ok(r.w.cardView().buttons[0].label.startsWith('Crossword'));
 });
 
-test('modes: copy, edit within range, export, import, delete', () => {
+// ------------------------------------------------------------ the workout
+
+const every = 60 * MIN;
+const dueRig = (prefs = {}) => {
+  const r = rig(prefs);
+  r.run(every + 5000);
+  return r;
+};
+
+test('Workout is the default mode, and three modes are all there is', () => {
   const r = rig();
-  const id = r.w.copyMode('focus');
-  assert.ok(/^my\d+$/.test(id));
-  assert.strictEqual(r.w.mode().id, id);
-  assert.strictEqual(r.w.mode().name, 'My deep focus');
-  r.w.saveMode({ id, name: 'Ninety', blockMin: 90, maxGapMin: 999, totalGapMin: 0, rewardMin: 15 });
+  assert.strictEqual(r.w.mode().id, 'workout');
+  assert.deepStrictEqual(r.w.modes().map((m) => m.name), ['Workout', 'Light', 'Deep focus']);
+});
+
+test('Workout: due after 60 min at the desk; the card never goes away by itself', () => {
+  const r = rig();
+  r.run(59 * MIN);
+  assert.ok(!r.w.isOpen());
+  assert.strictEqual(r.w.widgetView().kind, 'workout');
+  r.run(2 * MIN);
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+  const v = r.w.cardView();
+  assert.strictEqual(v.size, 'tall');
+  assert.strictEqual(v.list.length, 5, 'five moves, a minute each');
+  assert.deepStrictEqual(v.buttons.map((b) => b.id), ['wstart', 'wdone', 'wsnooze']);
+  assert.ok(/stays until you press Done or Snooze/.test(v.foot));
+  // Three hours of being ignored, at the desk and away: still up.
+  r.run(90 * MIN, () => r.w.cardTick());
+  r.set({ idle: 40 * MIN });
+  r.run(60 * MIN, () => r.w.cardTick());
+  r.set({ idle: 0 });
+  r.run(30 * MIN, () => r.w.cardTick());
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+  // Nothing but its own buttons closes it, and no other card replaces it.
+  for (const id of ['close', 'dismiss', 'skip', 'later', 'snooze', 'back', 'go']) r.w.button(id);
+  r.w.show('status');
+  r.w.show('eyes');
+  r.w.show('reward');
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+  assert.strictEqual(r.w.widgetView().kind, 'wdue');
+});
+
+test('Workout: Done logs it, resets the hour, and the confirmation goes', () => {
+  const r = dueRig();
+  r.w.button('wdone');
+  assert.deepStrictEqual(r.logs.pop(), ['workout', 5]);
+  assert.strictEqual(r.w.state.workout.deskMs, 0);
+  assert.strictEqual(r.w.state.card.mode, 'workoutdone');
+  assert.strictEqual(r.w.cardView().title, 'First workout today');
+  r.run(6000, () => r.w.cardTick());
+  assert.ok(!r.w.isOpen());
+  r.run(59 * MIN);
+  assert.ok(!r.w.isOpen(), 'the next one is a full hour of desk time away');
+  r.run(2 * MIN);
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+});
+
+test('Workout: Snooze brings it back after 10 min and counts the snoozes', () => {
+  const r = dueRig();
+  r.w.button('wsnooze');
+  assert.ok(!r.w.isOpen());
+  assert.strictEqual(r.logs.length, 0, 'a snooze logs nothing');
+  assert.ok(r.w.widgetView().snoozed);
+  r.run(9 * MIN);
+  assert.ok(!r.w.isOpen());
+  r.run(2 * MIN);
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+  assert.ok(/Snoozed once/.test(r.w.cardView().foot));
+  r.w.button('wsnooze');
+  r.run(11 * MIN);
+  assert.ok(/Snoozed twice/.test(r.w.cardView().foot));
+  // a snooze that ends while you are away waits for you
+  r.w.button('wsnooze');
+  r.set({ idle: 15 * MIN });
+  r.run(12 * MIN);
+  assert.ok(!r.w.isOpen());
+  r.set({ idle: 0 });
+  r.run(5000);
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+});
+
+test('Workout: it waits for the study on screen to end, 10 min at most', () => {
+  const r = rig();
+  r.set({ running: true });
+  r.run(every + 4 * MIN);
+  assert.ok(!r.w.isOpen(), 'not in the middle of a read');
+  r.set({ running: false });
+  r.run(5000);
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+  const r2 = rig();
+  r2.set({ running: true });
+  r2.run(every + 11 * MIN);
+  assert.strictEqual(r2.w.state.card.mode, 'workout', 'a long read does not hold it off forever');
+});
+
+test('Workout: the clock is desk time; a short break pauses it, 30 min away starts it again', () => {
+  const r = rig();
+  r.run(40 * MIN);
+  r.set({ idle: 10 * MIN });
+  r.run(10 * MIN);
+  assert.ok(Math.abs(r.w.state.workout.deskMs - 40 * MIN) < 6000, 'paused, not reset: a walk is not a workout');
+  r.set({ idle: 0 });
+  r.run(21 * MIN);
+  assert.strictEqual(r.w.state.card.mode, 'workout');
+  const r2 = rig();
+  r2.run(40 * MIN);
+  r2.set({ idle: 31 * MIN });
+  r2.run(5000);
+  assert.strictEqual(r2.w.state.workout.deskMs, 0, 'away 30 min: you were not sitting');
+});
+
+test('Workout: back from a long absence, the card asks whether it was done', () => {
+  const r = dueRig();
+  r.set({ idle: 7 * MIN });
+  r.run(7 * MIN, () => r.w.cardTick());
+  r.set({ idle: 0 });
+  r.w.cardTick();
+  const v = r.w.cardView();
+  assert.ok(/Did you get it in/.test(v.title), v.title);
+  assert.deepStrictEqual(v.buttons.map((b) => b.id), ['wdone', 'wsnooze']);
+  assert.strictEqual(r.w.state.card.mode, 'workout', 'it still waits for the answer');
+});
+
+test('Workout: Start runs a timer through the moves, a chime each move, then Done', () => {
+  const r = dueRig({ chime: true });
+  assert.strictEqual(r.last()[1].chime, true, 'it chimes when it opens');
+  r.w.button('wstart');
+  let v = r.w.cardView();
+  assert.strictEqual(v.cur, 0);
+  assert.ok(/MOVE 1 OF 5/.test(v.cat));
+  assert.ok(v.title.startsWith(v.list[0]));
+  r.run(60000, () => r.w.cardTick());
+  v = r.w.cardView();
+  assert.strictEqual(v.cur, 1);
+  r.w.button('wnext');
+  v = r.w.cardView();
+  assert.strictEqual(v.cur, 2, 'Next move skips ahead');
+  r.run(4 * MIN, () => r.w.cardTick());
+  v = r.w.cardView();
+  assert.ok(/All done/.test(v.title));
+  assert.deepStrictEqual(v.buttons.map((b) => b.id), ['wdone']);
+  r.run(30 * MIN, () => r.w.cardTick());
+  assert.strictEqual(r.w.state.card.mode, 'workout', 'even finished, it waits for Done');
+  r.w.button('wdone');
+  assert.deepStrictEqual(r.logs.pop(), ['workout', 5]);
+});
+
+test('Workout: an unanswered card chimes again every 5 min while you are at the desk', () => {
+  const r = dueRig({ chime: true });
+  let chimes = 0;
+  r.run(16 * MIN, () => {
+    const v = r.w.cardTick();
+    if (v && v.chime) chimes++;
+  });
+  assert.strictEqual(chimes, 3);
+});
+
+test('Workout: a preview logs nothing and changes nothing', () => {
+  const r = rig();
+  r.run(10 * MIN);
+  r.w.show('workoutpreview');
+  r.w.button('wdone');
+  assert.strictEqual(r.logs.length, 0);
+  assert.ok(r.w.state.workout.deskMs > 9 * MIN);
+});
+
+test('a routine alternates legs and upper body and ends on a stretch', () => {
+  const { WORKOUT_MOVES } = require('../src/engine/wellness-lines');
+  const kind = Object.fromEntries(WORKOUT_MOVES.map(([k, n]) => [n, k]));
+  for (const n of [3, 5, 10]) {
+    const r = P.routine(n);
+    assert.strictEqual(r.length, n);
+    assert.strictEqual(kind[r[r.length - 1].name], 'S');
+    assert.strictEqual(new Set(r.map((x) => x.name)).size, n, 'no move twice');
+    assert.strictEqual(kind[r[0].name], 'L');
+    assert.strictEqual(kind[r[1].name], 'U');
+  }
+  for (const [, name, how] of WORKOUT_MOVES) assert.ok(name.length <= 24 && how.length <= 100, name);
+});
+
+test('mode numbers: changed in place, kept in range, back to the usual', () => {
+  const r = rig();
+  r.w.setValue('workout', 'lengthMin', 10);
+  r.w.setValue('workout', 'everyMin', 5);
+  r.w.setValue('workout', 'snoozeMin', 999);
   const m = r.w.mode();
-  assert.strictEqual(m.blockMin, 90);
-  assert.strictEqual(m.maxGapMin, 30, 'clamped');
-  assert.strictEqual(m.totalGapMin, 0, '0 = no limit');
-  const file = r.w.exportMode(id);
-  assert.ok(!/Crossword|rewards|ownLines/.test(file));
-  const imp = r.w.importMode(file);
-  assert.ok(imp.ok && imp.name === 'Ninety 2');
-  assert.ok(r.w.importMode('{"hello":1}').error);
-  assert.strictEqual(r.w.saveMode({ id: 'easy', nudgeMin: 30 }).error.length > 0, true, 'built-ins are read-only');
-  assert.ok(r.w.deleteMode(id));
-  assert.strictEqual(r.w.mode().id, 'easy');
-  assert.strictEqual(r.saved().custom.length, 1);
+  assert.strictEqual(m.lengthMin, 10);
+  assert.strictEqual(m.everyMin, 30, 'clamped');
+  assert.strictEqual(m.snoozeMin, 30, 'clamped');
+  assert.ok(m.edited);
+  assert.ok(/10-minute workout every 30 min/.test(m.blurb));
+  r.w.setValue('light', 'eyesMin', 0);
+  assert.strictEqual(r.saved().settings.light.eyesMin, 0, '0 = never');
+  r.w.resetMode('workout');
+  assert.strictEqual(r.w.mode().everyMin, 60);
+  assert.ok(!r.w.mode().edited);
+  assert.strictEqual(r.w.setValue('nope', 'x', 1), false);
+});
+
+test('saved prefs from the old design land on the nearest of the three modes', () => {
+  assert.strictEqual(P.normalize({ mode: 'easy' }).mode, 'workout');
+  assert.strictEqual(P.normalize({ mode: 'eyes' }).mode, 'light');
+  assert.strictEqual(P.normalize({ mode: 'off' }).mode, 'focus');
+  assert.strictEqual(P.normalize({ mode: 'focus' }).mode, 'focus');
+  assert.strictEqual(P.normalize(null).mode, 'workout');
+  const own = P.normalize({ mode: 'my1', custom: [{ id: 'my1', name: 'Ninety', blockMin: 90, maxGapMin: 4, totalGapMin: 0, pauseMin: 20, rewardMin: 15 }] });
+  assert.strictEqual(own.mode, 'focus');
+  assert.deepStrictEqual(own.settings.focus, { blockMin: 90, maxGapMin: 4, totalGapMin: 0, pauseMin: 20, rewardMin: 15 });
+  assert.ok(!('custom' in own), 'the old own-modes list is gone');
+  const keep = P.normalize({ mode: 'eyes', rewards: [{ label: 'Crossword', min: 10 }], tone: 'calm' });
+  assert.strictEqual(keep.rewards[0].label, 'Crossword');
+  assert.strictEqual(keep.tone, 'calm');
+});
+
+test('the focus log reads workouts alongside blocks and rewards', () => {
+  const f = A.parseFocus(['Date,Time,Kind,Minutes', '12/1/2026,10:00,workout,5', '12/1/2026,11:00,block,120', '12/1/2026,12:00,junk,1']);
+  assert.strictEqual(f.length, 2);
+  assert.strictEqual(A.focusByDate(f, 'workout').get('12/1/2026'), 1);
+  assert.strictEqual(A.focusByDate(f, 'block').get('12/1/2026'), 1);
 });
 
 test('the bank: each focus block pays flat points, inside the weekly cap', () => {

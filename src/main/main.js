@@ -254,8 +254,9 @@ function toast(text, ms = 2600, tone = '') {
 
 // ------------------------------------------------ wellness card
 
-// Two sizes: the big card (nudges, rewards) and the small "look far" one.
-const CARD_SIZES = { big: [470, 268], small: [372, 160] };
+// Three sizes: the big card (nudges, rewards), the tall workout card with
+// its list of moves, and the small "look far" one.
+const CARD_SIZES = { big: [470, 268], tall: [470, 330], small: [372, 160] };
 let cardSize = '';
 
 function placeCard(size) {
@@ -291,11 +292,21 @@ function onWellness(ev, view) {
   cardWin.webContents.send('c:view', view);
   cardWin.showInactive();
   clearInterval(cardTimer);
+  let raised = Date.now();
   cardTimer = setInterval(() => {
     const v = core.wellness.cardTick();
     if (v && cardWin && !cardWin.isDestroyed()) {
       if ((v.size || 'big') !== cardSize) placeCard(v.size || 'big');
       cardWin.webContents.send('c:view', v);
+      // A workout waiting for an answer is lifted back over every other
+      // always-on-top window now and then, without taking the keyboard:
+      // a card hidden behind the viewer is a missed workout.
+      if (v.mode === 'workout' && Date.now() - raised > 15000) {
+        raised = Date.now();
+        cardWin.setAlwaysOnTop(true, 'screen-saver');
+        cardWin.showInactive();
+        cardWin.moveTop();
+      }
     }
     if (!v) clearInterval(cardTimer);
   }, 250);
@@ -526,7 +537,6 @@ function wellnessData() {
   return {
     mode: W.mode().id,
     modes: W.modes(),
-    fields: P.MODE_FIELDS,
     tones: P.TONES,
     tone: pr.tone,
     rewards: pr.rewards,
@@ -536,7 +546,8 @@ function wellnessData() {
     ownCount: pr.ownLines.length,
     lineCount: P.poolFor(pr, 'card').length,
     breakMin: core.cfg.breakMs / 60000,
-    easyMin: core.cfg.wellnessMinutes,
+    workoutsToday: W.workoutsToday(),
+    defaults: Object.fromEntries(P.MODE_IDS.map((id) => [id, P.defaultsFor(id)])),
   };
 }
 
@@ -785,22 +796,19 @@ async function runMenu(id) {
       return;
     case 'well':
       if (a === 'status') return core.wellness.show('status');
-      if (a === 'preview') return core.wellness.show(b === 'eyes' ? 'eyes' : 'nudge');
+      if (a === 'preview') return core.wellness.show(b === 'eyes' ? 'eyes' : b === 'workout' ? 'workoutpreview' : 'nudge');
       if (a === 'settings') return openPanel('wellness');
       if (a === 'reward') return core.wellness.show('reward');
+      if (a === 'workout') return core.wellness.show('workout');
       if (a === 'mode') {
         core.wellness.setMode(id.slice('well:mode:'.length));
         const m = core.wellness.mode();
         core.changed();
-        return toast(`Wellness: ${m.name}. ${m.builtin ? m.blurb : ''}`.trim(), 3500, 'good');
-      }
-      if (a === 'min') {
-        core.setSetting('wellnessMinutes', +b);
-        return toast(`Break nudge at ${b} min of desk time. You are at ${Math.round(core.wellness.state.strainMs / 60000)} min now.`, 3000);
+        return toast(`Wellness: ${m.name}. ${m.blurb}`, 3500, 'good');
       }
       if (a === 'reset') {
         core.wellness.creditBreak();
-        return toast(`Strain reset. Next nudge after ${cfg.wellnessMinutes} min at the desk.`, 3000);
+        return toast('Strain reset.', 2500);
       }
       return;
     case 'settings':
@@ -948,46 +956,14 @@ async function panelDo(view, action, p = {}) {
       core.wellness.setMode(p.id);
       core.changed();
       return wellnessData();
-    case 'wellCopy': {
-      const id = core.wellness.copyMode(p.id);
-      if (!id) return { ...wellnessData(), error: 'You have 12 modes of your own already. Delete one first.' };
+    case 'wellSet':
+      core.wellness.setValue(p.id, p.key, p.value);
       core.changed();
       return wellnessData();
-    }
-    case 'wellSave': {
-      const r = core.wellness.saveMode(p.mode || {});
-      core.changed();
-      return { ...wellnessData(), error: r.error || '' };
-    }
-    case 'wellDelete':
-      core.wellness.deleteMode(p.id);
+    case 'wellReset':
+      core.wellness.resetMode(p.id);
       core.changed();
       return wellnessData();
-    case 'wellExport': {
-      const m = core.wellness.modes().find((x) => x.id === p.id);
-      if (!m) return wellnessData();
-      const r = await dialog.showSaveDialog(panels.get(view), {
-        title: 'Export this wellness mode',
-        defaultPath: path.join(app.getPath('documents'), `${m.name.replace(/[^\w .-]+/g, '').trim() || 'mode'}.rtmode`),
-        filters: [{ name: 'RadTempo mode', extensions: ['rtmode'] }],
-      });
-      if (r.canceled || !r.filePath) return wellnessData();
-      fs.writeFileSync(r.filePath, core.wellness.exportMode(p.id));
-      toast(`Saved ${path.basename(r.filePath)}. A colleague imports it from Wellness settings.`, 3500, 'good');
-      return wellnessData();
-    }
-    case 'wellImport': {
-      const r = await dialog.showOpenDialog(panels.get(view), { title: 'Import a wellness mode', filters: [{ name: 'RadTempo mode', extensions: ['rtmode', 'json'] }], properties: ['openFile'] });
-      if (r.canceled || !r.filePaths[0]) return wellnessData();
-      let text = '';
-      try {
-        text = fs.statSync(r.filePaths[0]).size < 20000 ? fs.readFileSync(r.filePaths[0], 'utf8') : '';
-      } catch (_) {}
-      const res = core.wellness.importMode(text);
-      if (res.error) return { ...wellnessData(), error: res.error };
-      toast(`Imported "${res.name}". Pick it to use it.`, 3000, 'good');
-      return wellnessData();
-    }
     case 'wellRewards':
       core.wellness.setRewards(p);
       core.changed();
@@ -995,11 +971,8 @@ async function panelDo(view, action, p = {}) {
     case 'wellCard':
       core.wellness.setCard(p);
       return wellnessData();
-    case 'wellEasy':
-      core.setSetting('wellnessMinutes', +p.min === 60 ? 60 : 90);
-      return wellnessData();
     case 'wellPreview':
-      core.wellness.show(p.kind === 'eyes' ? 'eyes' : p.kind === 'reward' ? 'rewardpreview' : 'nudge');
+      core.wellness.show(p.kind === 'eyes' ? 'eyes' : p.kind === 'reward' ? 'rewardpreview' : p.kind === 'workout' ? 'workoutpreview' : 'nudge');
       return {};
     case 'confirm': {
       const args = panelArgs.get('confirm') || {};
@@ -1225,7 +1198,7 @@ function wireIpc() {
       case 'nudge':
         return core.parNudge(+arg);
       case 'well':
-        return core.wellness.show(core.wellness.readyCount() > 0 ? 'reward' : 'status');
+        return core.wellness.open();
       case 'menu': {
         const r = cardRect();
         const p = arg && Number.isFinite(arg.x) ? { x: r.x - PAD + arg.x, y: r.y - PAD - BANNER + arg.y } : screen.getCursorScreenPoint();
@@ -1260,7 +1233,14 @@ function wireIpc() {
     logEvent('card', String(id).replace(/[^a-z0-9:]/gi, ''));
     core.wellness.button(String(id));
   });
-  ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()), widgetMouse, dragging: !!drag } : null));
+  ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()), widgetMouse, dragging: !!drag, card: core.wellness.state.card ? core.wellness.state.card.mode : '', cardShown: !!(cardWin && !cardWin.isDestroyed() && cardWin.isVisible()) } : null));
+  // Tests only: put the workout clock at a given number of desk minutes.
+  ipcMain.handle('e2e:deskMin', (_e, min) => {
+    if (!E2E) return null;
+    core.wellness.state.workout.deskMs = Math.max(0, +min) * 60000;
+    core.wellness.tick();
+    return core.wellness.state.workout.deskMs;
+  });
 }
 
 // ---------------------------------------------------------------- lifecycle

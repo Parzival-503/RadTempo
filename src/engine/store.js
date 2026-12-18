@@ -8,7 +8,7 @@
 //   RadTempo_IVUAdjust.csv  Date,Adjust,PowerScribeTotal,Recorded
 //   RadTempo_Rewards.csv    Date,Amount,Note (cash-outs)
 //   RadTempo_Shifts.csv     #fetched,<stamp> then Date,Shift names
-//   RadTempo_Focus.csv      Date,Time,Kind,Minutes (focus blocks earned, reward breaks taken; app only)
+//   RadTempo_Focus.csv      Date,Time,Kind,Minutes (focus blocks earned, reward breaks taken, workouts done; app only)
 //   RadTempo_Wellness.json  wellness modes, private rewards list, card tone (app only)
 //   RadTempo.ini            settings
 //

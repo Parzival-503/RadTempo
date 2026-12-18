@@ -254,4 +254,31 @@ const REWARD_LINES = [
   'Block done. Go do something that has nothing to do with pixels.',
 ];
 
-module.exports = { LINES, EYES_MICRO, REWARD_LINES };
+// The hourly workout: no equipment, done in work clothes beside the desk, a
+// minute each. A routine alternates legs and upper body and ends on a stretch.
+// [kind, name, how]   kind: L legs, U upper body and core, S stretch
+const WORKOUT_MOVES = [
+  ['L', 'Squats', 'Feet shoulder-width, sit back as if to a chair, stand tall. Slow and steady.'],
+  ['L', 'Lunges', 'Step forward, both knees bend, push back up. Alternate legs.'],
+  ['L', 'Calf raises', 'Up on your toes, hold a second, lower slowly. Hold the desk for balance.'],
+  ['L', 'Wall sit', 'Back flat on the wall, knees bent, hold. Stand up and shake out, then again.'],
+  ['L', 'Side lunges', 'Wide stance, shift onto one bent knee, other leg straight. Alternate.'],
+  ['L', 'Marching', 'Knees up to hip height, arms swinging. Brisk, and quiet on the floor.'],
+  ['L', 'Sit-to-stand', 'From the chair, stand up without your hands, sit down slowly. Repeat.'],
+  ['L', 'Good mornings', 'Hands on hips, hinge forward with a flat back, then stand tall.'],
+  ['U', 'Desk push-ups', 'Hands on the desk edge, body straight, lower your chest, press away.'],
+  ['U', 'Wall push-ups', 'Hands on the wall at shoulder height, lower your chest, press back.'],
+  ['U', 'Incline plank', 'Forearms or hands on the desk, body in one straight line. Hold and breathe.'],
+  ['U', 'Arm circles', 'Arms out to the sides, small circles forward, then backward.'],
+  ['U', 'Shoulder blade squeeze', 'Pull the shoulder blades together and down, hold three seconds, release.'],
+  ['U', 'Standing twists', 'Feet planted, arms bent, turn the upper body side to side.'],
+  ['U', 'Overhead press', 'Fists at the shoulders, press up to the ceiling and back down. Brisk.'],
+  ['S', 'Chest opener', 'Hands clasped behind your back, lift them a little, open the chest.'],
+  ['S', 'Hamstring stretch', 'Heel forward on the floor, toes up, hinge until the back of the leg pulls.'],
+  ['S', 'Quad stretch', 'Hold the desk, bring one heel toward your seat. Thirty seconds a side.'],
+  ['S', 'Hip flexor stretch', 'Short lunge, tuck the pelvis, feel the front of the hip. Both sides.'],
+  ['S', 'Side reach', 'One arm overhead, lean the other way. Both sides, slow breaths.'],
+  ['S', 'Neck and upper back', 'Chin to chest, hands behind the head, let the weight stretch you.'],
+];
+
+module.exports = { LINES, EYES_MICRO, REWARD_LINES, WORKOUT_MOVES };

@@ -46,9 +46,9 @@ another, e.g. OneDrive, in Settings > Data):
 - CSV files: one row per study read (date, time, seconds, modality, exam
   title, workload value), daily goals, breaks, rewards. **No patient names,
   MRNs or accession numbers.**
-- `RadTempo_Focus.csv`: one row per focus block earned or reward break taken
-  (date, time, kind, minutes). It never says what the reward was.
-- `RadTempo_Wellness.json`: the wellness mode and the user's own modes, their
+- `RadTempo_Focus.csv`: one row per focus block earned, reward break taken or
+  workout done (date, time, kind, minutes). It never says what the reward was.
+- `RadTempo_Wellness.json`: the wellness mode and its numbers, their
   reward list (free text they typed, e.g. "Walk 10 min"), their own card
   lines, and which card lines were shown lately.
 - `RadTempo.ini`: the user's settings, including their own QGenda

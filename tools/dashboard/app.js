@@ -278,11 +278,11 @@ var CALLRE=/\b12\s*a(?:m)?\s*[-\u2013]\s*7\s*a(?:m)?\b/i;
 function isCall(raw,rows){if(HASSH&&SHIFTS[raw]&&CALLRE.test(SHIFTS[raw]))return true;
 return (rows||[]).some(function(d){return CALLRE.test(d.shift||'');});}
 var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
-/* Focus blocks earned and reward breaks taken (app only; the classic has no
-   focus log, so both are empty there). Keyed by ISO date. */
+/* Focus blocks earned, reward breaks taken and workouts done (app only; the
+   classic has no focus log, so all are empty there). Keyed by ISO date. */
 var FOC=(typeof FOCUS!=='undefined'&&FOCUS)?FOCUS:[];
-var FB={},FR={};
-FOC.forEach(function(e){if(e.k==='b')FB[e.d]=(FB[e.d]||0)+1;else if(e.k==='r')FR[e.d]=(FR[e.d]||0)+1;});
+var FB={},FR={},FW={};
+FOC.forEach(function(e){if(e.k==='b')FB[e.d]=(FB[e.d]||0)+1;else if(e.k==='r')FR[e.d]=(FR[e.d]||0)+1;else if(e.k==='w')FW[e.d]=(FW[e.d]||0)+1;});
 function renderCalendar(){
 var byDay={};D.forEach(function(d){(byDay[d.date]=byDay[d.date]||[]).push(d);});
 var days=Object.keys(byDay).sort(),tot={};
@@ -299,17 +299,17 @@ el('calLeg').innerHTML='<span>IVU per day:</span><span><i style="background:#184
 /* this week's focus: blocks earned and reward breaks taken, Monday on */
 var fcal=el('calFocus');
 if(fcal){if(!FOC.length){fcal.innerHTML='';}else{var mon0=new Date();mon0.setDate(mon0.getDate()-((mon0.getDay()+6)%7));
-var mk0=ymd(mon0),wb=0,wr=0;FOC.forEach(function(e){if(e.d>=mk0){if(e.k==='b')wb++;else wr++;}});
-fcal.innerHTML='This week: <b>'+wb+'</b> focus '+(wb===1?'block':'blocks')+' earned &middot; <b>'+wr+'</b> reward '+(wr===1?'break':'breaks')+' taken.';}}
+var mk0=ymd(mon0),wb=0,wr=0,ww=0;FOC.forEach(function(e){if(e.d>=mk0){if(e.k==='b')wb++;else if(e.k==='w')ww++;else wr++;}});
+fcal.innerHTML='This week: <b>'+ww+'</b> '+(ww===1?'workout':'workouts')+' &middot; <b>'+wb+'</b> focus '+(wb===1?'block':'blocks')+' earned &middot; <b>'+wr+'</b> reward '+(wr===1?'break':'breaks')+' taken.';}}
 /* months: from the first logged month to this month, newest first */
 var first=days[0]?new Date(+days[0].slice(0,4),+days[0].slice(5,7)-1,1):new Date(),now=new Date();
 var mons=[];for(var m=new Date(first);m<=new Date(now.getFullYear(),now.getMonth(),1);m=new Date(m.getFullYear(),m.getMonth()+1,1))mons.push(m);
-var stats=mons.map(function(m){var y=m.getFullYear(),mo=m.getMonth(),ivu=0,n=0,wd=0,calls=0,callIvu=0,fb=0,fr=0;
+var stats=mons.map(function(m){var y=m.getFullYear(),mo=m.getMonth(),ivu=0,n=0,wd=0,calls=0,callIvu=0,fb=0,fr=0,fw=0;
 var last=new Date(y,mo+1,0).getDate();
 for(var d=1;d<=last;d++){var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'),raw=(mo+1)+'/'+d+'/'+y;
 var rows=byDay[k]||[],v=tot[k]||0,c=isCall(raw,rows);
-if(v>0){ivu+=v;wd++;}n+=rows.length;if(c&&rows.length){calls++;callIvu+=v;}fb+=FB[k]||0;fr+=FR[k]||0;}
-return{m:m,ivu:ivu,n:n,wd:wd,calls:calls,callIvu:callIvu,per:wd?ivu/wd:0,fb:fb,fr:fr};});
+if(v>0){ivu+=v;wd++;}n+=rows.length;if(c&&rows.length){calls++;callIvu+=v;}fb+=FB[k]||0;fr+=FR[k]||0;fw+=FW[k]||0;}
+return{m:m,ivu:ivu,n:n,wd:wd,calls:calls,callIvu:callIvu,per:wd?ivu/wd:0,fb:fb,fr:fr,fw:fw};});
 /* month strip: total and change against the month before */
 var thisM=new Date(now.getFullYear(),now.getMonth(),1).getTime();
 var ch=function(cur,prev){if(cur.m.getTime()===thisM)return '<span class="eq">so far this month</span>';if(!prev||!prev.ivu)return '<span class="eq">first month</span>';
@@ -331,12 +331,12 @@ for(var d=1;d<=last;d++){var k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).
 var rows=byDay[k]||[],v=tot[k]||0,c=isCall(raw,rows),fut=k>todayK;
 var fbN=FB[k]||0;
 var tip=DN[(lead+d-1)%7]+' '+raw+(v>0?': '+(Math.round(v*10)/10)+' IVU, '+rows.length+' studies':fut?'':': no reading')+(c?' \u00b7 on call (12a\u20137a)':'')+
-(fbN?' \u00b7 '+fbN+' focus '+(fbN===1?'block':'blocks'):'')+(FR[k]?' \u00b7 '+FR[k]+' reward '+(FR[k]===1?'break':'breaks'):'');
+(fbN?' \u00b7 '+fbN+' focus '+(fbN===1?'block':'blocks'):'')+(FR[k]?' \u00b7 '+FR[k]+' reward '+(FR[k]===1?'break':'breaks'):'')+(FW[k]?' \u00b7 '+FW[k]+' '+(FW[k]===1?'workout':'workouts'):'');
 h+='<div class="cday b'+bin(v)+(c?' call':'')+(k===todayK?' td':'')+(fut?' fut':'')+'" title="'+esc(tip)+'"><span class="n">'+d+'</span>'+
 (c?'<span class="mn" aria-label="on call">&#9790;</span>':'')+(v>0?'<span class="v">'+r0(v)+'</span>':'')+
 (fbN?'<span class="fb" aria-label="focus blocks">&#9670;'+(fbN>1?fbN:'')+'</span>':'')+'</div>';}
 return '<div class="bx mon"><h3>'+MONTHS[mo]+' '+y+'</h3><div class="msub">'+r0(s.ivu)+' IVU &middot; '+s.wd+' days &middot; '+r0(s.per)+'/day'+
-(s.calls?' &middot; &#9790; '+s.calls+' on call':'')+(s.fb?' &middot; &#9670; '+s.fb+' focus '+(s.fb===1?'block':'blocks'):'')+(s.fr?' &middot; '+s.fr+' reward '+(s.fr===1?'break':'breaks'):'')+'</div><div class="wk">'+DN.map(function(x){return '<div class="dh">'+x.slice(0,2)+'</div>';}).join('')+h+'</div></div>';}).join('')+'</div>';}
+(s.calls?' &middot; &#9790; '+s.calls+' on call':'')+(s.fb?' &middot; &#9670; '+s.fb+' focus '+(s.fb===1?'block':'blocks'):'')+(s.fr?' &middot; '+s.fr+' reward '+(s.fr===1?'break':'breaks'):'')+(s.fw?' &middot; '+s.fw+' '+(s.fw===1?'workout':'workouts'):'')+'</div><div class="wk">'+DN.map(function(x){return '<div class="dh">'+x.slice(0,2)+'</div>';}).join('')+h+'</div></div>';}).join('')+'</div>';}
 /* ---------------- TODAY ---------------- */
 function renderToday(DH,shArr,BK,modRows){
 var tr=V.filter(function(d){return d.date===TODAY;});

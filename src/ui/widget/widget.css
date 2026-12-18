@@ -113,4 +113,9 @@
 .wpill.ready, .wpill.reward { --wc: #5fdca8; }
 .wpill.ready { animation: rise .35s var(--ease), glowR 2.4s ease-in-out infinite; }
 .wpill.ready .wbar, .wpill.idle .wbar { display: none; }
+.wpill.workout { --wc: #f2a47a; }
+.wpill.wdue { --wc: #ff9a5c; animation: rise .35s var(--ease), glowW 1.8s ease-in-out infinite; }
+.wpill.wdue.snoozed { --wc: #d9a184; animation: rise .35s var(--ease); }
+.wpill.wdue .wbar { display: none; }
+@keyframes glowW { 0%, 100% { box-shadow: 0 -4px 14px rgba(0,0,0,.35); } 50% { box-shadow: 0 -2px 16px rgba(255,154,92,.5); } }
 @keyframes glowR { 0%, 100% { box-shadow: 0 -4px 14px rgba(0,0,0,.35); } 50% { box-shadow: 0 -2px 14px rgba(95,220,168,.35); } }

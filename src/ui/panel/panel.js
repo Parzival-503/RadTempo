@@ -391,36 +391,39 @@
     const cur = d.modes.find((m) => m.id === d.mode) || d.modes[0];
     let inner = '';
     if (wellTab === 'Mode') {
+      const glyph = { workout: 'dumbbell', light: 'eye', focus: 'target' };
       const tiles = d.modes
         .map(
-          (m) => `<button class="mtile ${m.id === d.mode ? 'on' : ''}" data-m="${esc(m.id)}"><b>${esc(m.name)}${m.builtin ? '' : ' <span class="tag">YOURS</span>'}</b><span>${esc(m.blurb)}</span></button>`
+          (m) => `<button class="mtile wm ${m.id === d.mode ? 'on' : ''}" data-m="${esc(m.id)}"><b>${icon(glyph[m.id] || 'heart')}${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`
         )
         .join('');
-      const relevant = d.fields.filter((f) => !f.focus || cur.blockMin > 0 || !cur.builtin);
-      let det = '';
-      if (cur.builtin) {
-        det = relevant
-          .filter((f) => !(f.key === 'eyesSec' && !(cur.eyesMin > 0)))
-          .map((f) => `<div class="row"><span class="k">${esc(f.label)}</span><span class="v">${cur[f.key] === 0 && f.zero ? esc(f.zero) : `${cur[f.key]} ${esc(f.unit)}`}</span></div>`)
-          .join('');
-        if (cur.id === 'easy')
-          det += `<div class="chips">${[60, 90].map((m) => `<button class="chip ${d.easyMin === m ? 'on' : ''}" data-easy="${m}">Nudge after ${m} min</button>`).join('')}</div>`;
-      } else {
-        det =
-          `<div class="set"><div class="lbl">Name</div><div class="ctl"><input class="inp" id="mname" maxlength="40" value="${esc(cur.name)}"></div></div>` +
-          d.fields
-            .map(
-              (f) => `<div class="set" data-f="${f.key}"><div class="lbl">${esc(f.label)}</div><div class="ctl"><input class="inp num" inputmode="numeric" value="${cur[f.key]}"><span class="unit">${esc(f.unit)}</span></div>${f.zero ? `<div class="help">0 = ${esc(f.zero)}. ${f.min} to ${f.max}.</div>` : `<div class="help">${f.min} to ${f.max}.</div>`}</div>`
-            )
-            .join('');
-      }
+      const det = cur.fields
+        .map((f) => {
+          const chips = f.chips
+            ? `<div class="chips" style="margin-top:6px">${f.chips.map((c) => `<button class="chip ${cur[f.key] === c ? 'on' : ''}" data-chip="${f.key}:${c}">${c} min</button>`).join('')}</div>`
+            : '';
+          return `<div class="set" data-f="${f.key}"><div class="lbl">${esc(f.label)}</div><div class="ctl"><input class="inp num" inputmode="numeric" value="${cur[f.key]}"><span class="unit">${esc(f.unit)}</span></div><div class="help">${f.zero ? `0 = ${esc(f.zero)}. ` : ''}${f.min} to ${f.max}. Usually ${d.defaults[cur.id][f.key]}.</div>${chips}</div>`;
+        })
+        .join('');
+      const how =
+        cur.id === 'workout'
+          ? `The clock counts only time at the desk; a break of ${d.breakMin} min or more pauses it, and 30 min away starts the hour again. When it is due the card waits for the study on screen to end (10 min at most), then stays until you press <b>Done</b> or <b>Snooze</b>. It never closes by itself, chimes every few minutes while it waits, and keeps itself above other windows. Start runs a timer through the moves. ${d.workoutsToday} ${d.workoutsToday === 1 ? 'workout' : 'workouts'} today.`
+          : cur.id === 'light'
+            ? `The look-far card closes after its countdown. The stand-up nudge stays until you press Done or Snooze, or step away for ${d.breakMin} min, which counts as the break.`
+            : `Time inside a study is never judged: only the gaps between studies count. A break pauses the block. Losing a block costs nothing.`;
+      const pv =
+        cur.id === 'workout'
+          ? `<button class="btn small" data-pv="workout">${icon('dumbbell')}Preview the workout card</button>`
+          : cur.id === 'light'
+            ? `<button class="btn small" data-pv="eyes">${icon('eye')}Look far</button><button class="btn small" data-pv="nudge">${icon('bell')}Stand-up nudge</button>`
+            : `<button class="btn small" data-pv="reward">${icon('gift')}A reward</button>`;
       inner = `
-        <div class="mtiles">${tiles}</div>
-        <div class="sect" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(cur.name)}${cur.builtin ? ' · built in' : ' · your own'}</span>
-          ${cur.builtin ? `<button class="btn small" id="mcopy">${icon('copy')}Copy to make it mine</button>` : `<button class="btn small" id="mexp">${icon('download')}Export…</button><button class="btn small" id="mdel">${icon('close')}Delete</button>`}</div>
+        <div class="mtiles three">${tiles}</div>
+        <div class="sect" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(cur.name)}: its numbers</span>
+          ${cur.edited ? `<button class="btn small" id="mreset">${icon('undo')}Back to the usual numbers</button>` : ''}</div>
         ${det}
-        <div class="err" id="err">${esc(d.error || '')}</div>
-        <div class="note">A break is ${d.breakMin} min away from the keyboard and mouse (Settings › Wellness); only a break clears the strain clock. In a focus block, time inside a study is never judged: only the gaps between studies count.</div>`;
+        <div class="note">${how}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${pv}</div>`;
     } else if (wellTab === 'Rewards') {
       const rows = (d.rewards.length ? d.rewards : [])
         .map(
@@ -433,8 +436,8 @@
         <button class="btn small" id="radd">${icon('plus')}Add a reward</button>
         <div class="set" style="margin-top:10px"><div class="lbl">Show my reward names on screen</div><div class="ctl"><button class="tg ${d.showLabel ? 'on' : ''}" id="rlab"></button></div>
           <div class="help">Off (the default): the card and the timer only say "Reward time" and the minutes, so nobody reading over your shoulder sees what it is. The log keeps only that a reward break was taken, never which.</div></div>
-        <div class="set"><div class="lbl">Chime when a reward break is over</div><div class="ctl"><button class="tg ${d.chime ? 'on' : ''}" id="rchime"></button></div>
-          <div class="help">A soft two-note sound, so you hear it from across the room.</div></div>`;
+        <div class="set"><div class="lbl">Chime</div><div class="ctl"><button class="tg ${d.chime ? 'on' : ''}" id="rchime"></button></div>
+          <div class="help">A soft two-note sound when a workout is due (again every few minutes while it waits), at each move of the workout timer, and when a reward break is over.</div></div>`;
     } else {
       inner = `
         <div class="sect">Tone</div>
@@ -445,7 +448,7 @@
         <textarea id="own" class="inp" style="height:110px;width:100%;box-sizing:border-box;font-family:inherit;font-size:13px" spellcheck="true" placeholder="Shoulders | Drop them. Lower. There you go.">${esc(d.ownLines)}</textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn small" id="osave">${icon('check')}Save my lines</button><span class="saved" id="osaved" hidden>saved</span></div>
         <div class="sect">Try it</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-pv="nudge">${icon('bell')}A break nudge</button><button class="btn small" data-pv="eyes">${icon('eye')}Look far</button><button class="btn small" data-pv="reward">${icon('gift')}A reward</button></div>`;
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-pv="workout">${icon('dumbbell')}A workout</button><button class="btn small" data-pv="nudge">${icon('bell')}A stand-up nudge</button><button class="btn small" data-pv="eyes">${icon('eye')}Look far</button><button class="btn small" data-pv="reward">${icon('gift')}A reward</button></div>`;
     }
     body(tabs + inner);
     const B = $('body');
@@ -455,19 +458,15 @@
       V.wellness(d);
     }));
     B.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => redo(await act('wellMode', { id: b.dataset.m }))));
-    B.querySelectorAll('[data-easy]').forEach((b) => (b.onclick = async () => redo(await act('wellEasy', { min: +b.dataset.easy }))));
     const on = (id, fn) => $(id) && ($(id).onclick = fn);
-    on('mcopy', async () => redo(await act('wellCopy', { id: cur.id })));
-    on('mexp', async () => redo(await act('wellExport', { id: cur.id })));
-    on('mdel', async () => redo(await act('wellDelete', { id: cur.id })));
-    if (!cur.builtin && wellTab === 'Mode') {
-      const saveMode = async () => {
-        const m = { id: cur.id, name: $('mname').value };
-        B.querySelectorAll('.set[data-f]').forEach((row) => (m[row.dataset.f] = Number(row.querySelector('input').value)));
-        redo(await act('wellSave', { mode: m }));
-      };
-      B.querySelectorAll('.set input').forEach((i) => i.addEventListener('change', saveMode));
-    }
+    on('mreset', async () => redo(await act('wellReset', { id: cur.id })));
+    B.querySelectorAll('.set[data-f] input').forEach((i) =>
+      i.addEventListener('change', async () => redo(await act('wellSet', { id: cur.id, key: i.closest('.set').dataset.f, value: Number(i.value) })))
+    );
+    B.querySelectorAll('[data-chip]').forEach((b) => (b.onclick = async () => {
+      const [key, v] = b.dataset.chip.split(':');
+      redo(await act('wellSet', { id: cur.id, key, value: +v }));
+    }));
     // rewards
     const readRewards = () => [...B.querySelectorAll('.rw')].map((r) => ({ label: r.querySelector('.lab').value, min: Number(r.querySelector('.min').value) }));
     const saveRewards = async (list) => redo(await act('wellRewards', { rewards: list }));
@@ -495,11 +494,7 @@
       setTimeout(() => $('osaved') && ($('osaved').hidden = true), 1400);
     });
     B.querySelectorAll('[data-pv]').forEach((b) => (b.onclick = () => act('wellPreview', { kind: b.dataset.pv })));
-    footer([
-      ...(wellTab === 'Mode' ? [{ label: 'Import a mode…', icon: 'download', onClick: async () => redo(await act('wellImport')) }] : []),
-      '|',
-      { label: 'Done', kind: 'primary', onClick: () => close() },
-    ]);
+    footer(['|', { label: 'Done', kind: 'primary', onClick: () => close() }]);
   };
 
   V.cashout = (d) => {

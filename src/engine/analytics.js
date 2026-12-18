@@ -266,7 +266,7 @@ function rewardEarnedTotal(rows, cfg, focus) {
   return rewardLedger(rows, cfg, focus).total;
 }
 
-// The focus log: Date,Time,Kind,Minutes (kind = block | reward).
+// The focus log: Date,Time,Kind,Minutes (kind = block | reward | workout).
 function parseFocus(lines) {
   const out = [];
   (lines || []).forEach((line, i) => {
@@ -275,7 +275,7 @@ function parseFocus(lines) {
     if (p.length < 3) return;
     const date = p[0].trim();
     const kind = p[2].trim().toLowerCase();
-    if (!date || (kind !== 'block' && kind !== 'reward')) return;
+    if (!date || (kind !== 'block' && kind !== 'reward' && kind !== 'workout')) return;
     out.push({ date, time: (p[1] || '').trim(), kind, min: num(p[3]) });
   });
   return out;

@@ -103,7 +103,7 @@ function createCore(deps) {
   let rhythm = null; // the reader's own shift rhythm (pace.js), from the log
   let tickTimer = null;
 
-  let focusLog = []; // RadTempo_Focus.csv: focus blocks earned, reward breaks taken
+  let focusLog = []; // RadTempo_Focus.csv: focus blocks earned, reward breaks taken, workouts done
   const wellness = createWellness({
     cfg,
     idleMs,
@@ -137,6 +137,7 @@ function createCore(deps) {
       changed();
     },
     onNote: (text) => notify(text, 6000, 'info'),
+    loggedToday: (kind) => A.focusByDate(focusLog, kind).get(U.mdy(new Date(now()))) || 0,
   });
 
   const today = () => U.mdy(new Date(now()));
@@ -861,11 +862,11 @@ function createCore(deps) {
     settings.save('RewardGoalAmount', cfg.rewardGoalAmt);
   }
 
-  // Focus blocks and reward breaks for the dashboard: ISO date, kind, minutes.
+  // Focus blocks, reward breaks and workouts for the dashboard: ISO date, kind, minutes.
   const focusEntries = () =>
     focusLog.map((e) => {
       const d = U.parseMdy(e.date);
-      return { d: d ? U.isoDate(d) : e.date, t: e.time, k: e.kind === 'block' ? 'b' : 'r', m: e.min };
+      return { d: d ? U.isoDate(d) : e.date, t: e.time, k: e.kind === 'block' ? 'b' : e.kind === 'workout' ? 'w' : 'r', m: e.min };
     });
 
   function cashOut(amount, note = 'gift card') {
