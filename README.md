@@ -43,6 +43,24 @@ every hour of the shift. *Even* spreads the goal evenly over the shift; *My
 rhythm* spreads it the way your own past shifts usually went. The goal
 percentage on the timer shows a small up or down arrow during the shift.
 
+**Today & money** (click the IVU, or right-click > Today & money): what the
+day has paid so far, where it is likely to end (your usual day before the
+shift gets going, today's own pace after), and what the next step is worth,
+before tax and take-home (Settings > Money: hourly rate and tax rate). Each
+step is one paid hour, so the money follows the day's total, never how fast
+one study was read. Counted in your filler exam too: "6 lung screenings to
+the next step, about 30 minutes". Between studies the timer's status line
+counts down: *12 MORE TO GOAL*, then *3 MORE TO NEXT STEP*. The first study
+of the day brings a forecast; the last hour of the shift says when the next
+step is within reach.
+
+**Off the worklist**: during your shift, a minute or more at the keyboard in
+a code editor, a terminal or a chat app turns the timer orange with a running
+clock and what it is costing ("OFF THE WORKLIST 6:40 · −$17"). Dictating never
+counts, and neither does your own time after the shift. Click the orange tab
+if it is work, and it stays quiet for 30 minutes. The list of programs is in
+Settings > Money; only the program's name is read, never what is in it.
+
 **Rewards** (right-click > Rewards) pays a little for each study under par,
 each rung of the daily goal and each focus block, up to a weekly cap. It can
 track something you are saving for. Losing never costs anything.

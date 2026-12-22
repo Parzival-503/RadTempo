@@ -208,3 +208,15 @@ pre.mono { font-family: var(--mono); font-size: 11px; color: var(--ink2); white-
 .cp .cmk.miss { color: var(--run); }
 .cp .cnext { grid-column: 3 / 5; text-align: right; font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
 .cp.now { background: rgba(79,143,240,.1); }
+
+/* Money at the top of Today. Names are new: .mny .m3 .mcell .mlikely .mnext .mnote */
+.mny { margin-bottom: 10px; }
+.m3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }
+.mcell { padding: 9px 10px 8px; border-radius: 11px; background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
+.mcell .l { font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); }
+.mcell .v { font-size: 19px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; margin-top: 2px; letter-spacing: -.3px; }
+.mcell .s { font-size: 10.5px; color: var(--mut); line-height: 1.3; margin-top: 2px; }
+.mcell.mlikely .v { color: #b9b2ff; }
+.mcell.mnext { box-shadow: inset 0 0 0 1px rgba(95,220,168,.35); background: rgba(95,220,168,.06); }
+.mcell.mnext .v { color: var(--good); }
+.mnote { margin-top: 6px; }

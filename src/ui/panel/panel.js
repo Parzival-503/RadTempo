@@ -222,6 +222,41 @@
     footer([{ label: 'Close', kind: 'primary', onClick: () => close() }]);
   };
 
+  // Money at the top of Today: what the day has paid so far, where it is
+  // likely to end, and what the next step is worth. Dollars are credits
+  // (hours), never a study.
+  function moneyHtml(m) {
+    if (!m) return '';
+    const usd = (x) => '$' + Math.round(Number(x) || 0).toLocaleString('en-US');
+    const hasRate = m.rate > 0;
+    const net = (x) => (hasRate && m.tax > 0 && x >= 0.5 ? `${usd(x)} take-home` : '');
+    const fname = esc(m.filler.name);
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const cell = (l, v, sub, cls = '') => `<div class="mcell ${cls}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+    const sofar = hasRate ? cell('So far', usd(m.now.gross), [net(m.now.net), plural(m.now.credits, 'credit')].filter(Boolean).join(' · ')) : cell('So far', f1(m.done) + ' IVU', plural(m.now.credits, 'credit'));
+    let likely = cell('Likely today', '–', 'needs 5 worked days in the log');
+    if (m.forecast) {
+      const fc = m.forecast;
+      const lo = Math.round(fc.low);
+      const hi = Math.round(fc.high);
+      const rng = `≈ ${Math.round(fc.likely)} IVU${lo < hi ? ` (${lo} to ${hi})` : ''}`;
+      likely = hasRate ? cell('Likely today', usd(m.likely.gross), [rng, net(m.likely.net)].filter(Boolean).join(' · '), 'mlikely') : cell('Likely today', `${Math.round(fc.likely)} IVU`, `${lo < hi ? `${lo} to ${hi}, ` : ''}${fc.basis === 'pace' ? 'at today’s pace' : 'a usual day'}`, 'mlikely');
+    }
+    const st = m.step;
+    const how = st.n != null ? `${plural(st.n, fname)}${m.stepMin != null ? ` · ~${Math.round(m.stepMin)} min` : ''}` : m.stepMin != null ? `~${Math.round(m.stepMin)} min` : '';
+    const next = cell('Next step', hasRate && st.gross > 0 ? '+' + usd(st.gross) : f1(st.next), [`${f1(st.gap)} IVU`, how].filter(Boolean).join(' · '), 'mnext');
+    const rows = [];
+    if (m.toGoal && m.toGoal.gap > 0)
+      rows.push([`To your goal of ${f1(m.goal)}`, m.toGoal.n != null ? `${plural(m.toGoal.n, fname)}${m.toGoal.min != null ? ` · ~${Math.round(m.toGoal.min)} min` : ''}` : `${f1(m.toGoal.gap)} IVU`]);
+    if (m.early && Math.abs(m.early.min) >= 5)
+      rows.push([m.early.min > 0 ? 'Started earlier than usual' : 'Started later than usual', `${Math.abs(m.early.min)} min${m.early.min > 0 && m.early.ivu ? ` · about +${f1(m.early.ivu)} IVU` : ''}`]);
+    if (m.over) rows.push([`Past your shift end (${esc(m.shiftEnd)})`, `${m.over.min} min · +${f1(m.over.ivu)} IVU`]);
+    if (m.leak && m.leak.todayMin >= 1) rows.push(['Off the worklist today', `${Math.round(m.leak.todayMin)} min${hasRate ? ` · about ${usd(m.leak.todayDollars)}` : ''}`, 'warn']);
+    const fill = m.filler.ivu > 0 ? `One ${fname} ≈ ${f2(m.filler.ivu)} IVU${m.filler.min != null ? `, ~${Math.round(m.filler.min)} min` : ''}${m.filler.n ? ` (your last ${m.filler.n})` : ''}.` : '';
+    const note = hasRate ? `One step = one paid hour = ${usd(m.rate)}${m.tax > 0 ? ` (${usd(m.rate * (1 - m.tax / 100))} after ${m.tax}% tax)` : ''}. ${fill}` : `Add your hourly rate in Settings › Money to see these in dollars. ${fill}`;
+    return `<div class="mny"><div class="m3">${sofar}${likely}${next}</div>${rows.map((r) => `<div class="row"><span class="k">${r[0]}</span><span class="v" ${r[2] ? 'style="color:var(--run)"' : ''}>${r[1]}</span></div>`).join('')}<div class="psub mnote">${note}</div></div>`;
+  }
+
   // Goal pace through the shift: the line (where the tally should be by
   // now), ahead / behind, what the rest of the shift needs, and the hourly
   // checkpoints. Direction is carried by a glyph as well as colour.
@@ -287,7 +322,7 @@
       extra += `<div class="row" title="What you usually read in this block (average of ${d.block.n} past days) and how much of that you have done so far"><span class="k">Usual for ${esc(d.block.block)}</span><span class="v">${f1(d.block.soFar)} of ${f1(d.block.typical)} · ${d.block.pace}%</span></div>`;
     if (d.rate > 0)
       extra += `<div class="row"><span class="k">Engaged today</span><span class="v">$${Math.round(d.engagedDollars)}</span></div><div class="row"><span class="k">Idle inside studies</span><span class="v" style="color:${d.idleSec >= 900 ? 'var(--warn)' : ''}">$${Math.round(d.idleDollars)}</span></div>`;
-    body(`${paceHtml(d)}<div class="sect">By modality</div>${mods}<div class="row total"><span class="k">Total</span><span class="v">${f1(d.total)}</span></div><div style="height:6px"></div>${extra}`);
+    body(`${moneyHtml(d.money)}${paceHtml(d)}<div class="sect">By modality</div>${mods}<div class="row total"><span class="k">Total</span><span class="v">${f1(d.total)}</span></div><div style="height:6px"></div>${extra}`);
     for (const b of document.querySelectorAll('.pseg button'))
       b.onclick = async () => {
         if (b.disabled || b.classList.contains('on')) return;

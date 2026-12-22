@@ -40,6 +40,7 @@
 .status.run { color: var(--run); }
 .status.good, .status.done { color: var(--good); }
 .status.warn { color: var(--warn); }
+.status.goal { color: #b9b2ff; cursor: default; }
 .status.away { color: #ff8f93; }
 
 .stats { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; margin-top: 1px; }
@@ -117,5 +118,12 @@
 .wpill.wdue { --wc: #ff9a5c; animation: rise .35s var(--ease), glowW 1.8s ease-in-out infinite; }
 .wpill.wdue.snoozed { --wc: #d9a184; animation: rise .35s var(--ease); }
 .wpill.wdue .wbar { display: none; }
+/* Off the worklist: filled, so it reads at a glance from across the desk. */
+.wpill.leak { --wc: #1d1300; background: linear-gradient(180deg, #ffb53a, #e98a14); border-color: rgba(255,200,110,.6); animation: rise .35s var(--ease), glowL 1.6s ease-in-out infinite; }
+.wpill.leak:hover { background: linear-gradient(180deg, #ffc35c, #f09a2a); }
+.wpill.leak .wbar { display: none; }
+@keyframes glowL { 0%, 100% { box-shadow: 0 -4px 14px rgba(0,0,0,.35); } 50% { box-shadow: 0 -2px 18px rgba(255,170,50,.65); } }
+.card.leaking { --glow: rgba(255,170,50,.24); border-color: rgba(255,176,58,.6); }
+.card.leaking .glow { opacity: 1; }
 @keyframes glowW { 0%, 100% { box-shadow: 0 -4px 14px rgba(0,0,0,.35); } 50% { box-shadow: 0 -2px 16px rgba(255,154,92,.5); } }
 @keyframes glowR { 0%, 100% { box-shadow: 0 -4px 14px rgba(0,0,0,.35); } 50% { box-shadow: 0 -2px 14px rgba(95,220,168,.35); } }

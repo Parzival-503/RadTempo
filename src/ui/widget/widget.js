@@ -87,7 +87,8 @@
   };
   $('slot').onclick = () => rt.send('w:action', 'par');
   $('ivuStat').onclick = () => rt.send('w:action', 'breakdown');
-  $('well').onclick = () => rt.send('w:action', 'well');
+  // The orange "off the worklist" tab: a click says "this is work" (30 min).
+  $('well').onclick = () => rt.send('w:action', last && last.leak && last.leak.on ? 'leak' : 'well');
 
   // The wellness tab: the workout countdown or a workout due, focus block
   // progress, a reward waiting, a reward break.
@@ -130,6 +131,12 @@
       text = w.text;
       if (w.snoozed) cls = 'wdue snoozed';
       tip = w.snoozed ? 'Workout snoozed. Click to do it now.' : 'Your workout is due. Click to open the card.';
+    } else if (w.kind === 'leak') {
+      ic = 'warn';
+      const m = Math.floor(w.sec / 60);
+      text = `OFF THE WORKLIST ${m}:${String(w.sec % 60).padStart(2, '0')}${w.dollars >= 0.5 ? ` · −$${Math.round(w.dollars)}` : ''}`;
+      pct = 0;
+      tip = `${w.app} during your shift.${w.todayMin >= 1 ? ` ${Math.round(w.todayMin)} min off the worklist today${w.todayDollars >= 1 ? ` (about $${Math.round(w.todayDollars)})` : ''}.` : ''}\nBack to PowerScribe or PACS and it stops. Click if this is work: it pauses for 30 min.`;
     } else if (w.kind === 'reward') {
       ic = 'clock';
       text = 'REWARD ' + w.text;
@@ -164,13 +171,14 @@
   function render(v) {
     last = v;
     if (!modsBuilt) buildMods(v.mods);
-    card.className = 'card ' + v.phase + (v.dot === 'away' ? ' away' : '');
+    const leaking = !!(v.leak && v.leak.on);
+    card.className = 'card ' + v.phase + (v.dot === 'away' ? ' away' : '') + (leaking ? ' leaking' : '');
     $('clock').textContent = v.clock;
     const st = $('status');
     const down = v.helperDown && v.phase === 'idle';
     st.textContent = down ? 'F4 / F12 NOT WATCHED' : v.status;
     st.className = 'status ' + (down ? 'warn' : v.tone || '');
-    st.title = down ? 'The keyboard helper is not running, so F4 and F12 are not seen. Menu > Data & tools > Helper status.' : '';
+    st.title = down ? 'The keyboard helper is not running, so F4 and F12 are not seen. Menu > Data & tools > Helper status.' : v.statusTip || '';
     $('dot').className = 'sdot ' + (v.dot || '');
 
     // EXAMS when idle; PAR (clickable) while a study runs.
@@ -212,7 +220,7 @@
     bar.style.width = (v.bar && v.bar.pct != null ? v.bar.pct : 100) + '%';
     bar.style.background = (v.bar && v.bar.color) || '#2b2b52';
 
-    const ww = renderWell(v.well);
+    const ww = renderWell(leaking ? { kind: 'leak', ...v.leak } : v.well);
     banner.style.right = ww ? ww + 14 + 'px' : '';
 
     const bn = v.banner;

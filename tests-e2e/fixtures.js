@@ -72,7 +72,7 @@ function writeFixtures(dir, today = new Date()) {
   fs.writeFileSync(path.join(dir, 'RadTempo_Goals.csv'), goals.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo_Shifts.csv'), shifts.join('\n') + '\n');
   fs.writeFileSync(path.join(dir, 'RadTempo_Focus.csv'), focus.join('\n') + '\n');
-  fs.writeFileSync(path.join(dir, 'RadTempo.ini'), '[Settings]\r\nShiftUrl=http://127.0.0.1:9/none.ics\r\nRewardStartDate=20260901\r\n');
+  fs.writeFileSync(path.join(dir, 'RadTempo.ini'), '[Settings]\r\nShiftUrl=http://127.0.0.1:9/none.ics\r\nRewardStartDate=20260901\r\nHourlyRate=150\r\nTaxRate=40\r\n');
   return { exams: EXAMS, studies: lines.length - 1 };
 }
 

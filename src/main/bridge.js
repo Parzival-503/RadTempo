@@ -7,7 +7,8 @@
 // token so no other program can drive it; plain-text replies because
 // AutoHotkey v1 has no JSON.
 //
-//   GET  /poll?idle=<ms>&classic=<0|1>   helper heartbeat (every 300 ms);
+//   GET  /poll?idle=<ms>&classic=<0|1>&fg=<exe>   helper heartbeat (every 300 ms);
+//                                        fg = the program in front, name only;
 //                                        reply: commands, one per line
 //   POST /key?k=start                    F4 / Ctrl+Alt+F4 went down
 //   POST /key?k=stop   (body: fields)    F12 went down; PowerScribe read first
@@ -63,7 +64,7 @@ function createBridge({ token, onPoll = () => {}, onKey = () => {}, onQuit = () 
     try {
       switch (url.pathname) {
         case '/poll': {
-          onPoll({ idle: Number(url.searchParams.get('idle')), classic: url.searchParams.get('classic') === '1' });
+          onPoll({ idle: Number(url.searchParams.get('idle')), classic: url.searchParams.get('classic') === '1', fg: (url.searchParams.get('fg') || '').slice(0, 80) });
           const cmds = queue.splice(0, queue.length);
           return reply(200, cmds.join('\n'));
         }

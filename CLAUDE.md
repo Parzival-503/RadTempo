@@ -97,6 +97,50 @@ day's goal says the tally should be by now (`src/engine/pace.js`,
   does not make the morning look worse than the afternoon.
 - It paces the day's goal, never a study: nothing here touches par.
 
+## Money and the push to read more
+
+`src/engine/money.js` (pure), `leak.js` (the meter), wired in `core.js`
+(`moneyInfo()`, `morningLine()`, `countdown()`, `pushCheck()`, `leakTick()`),
+`test/money.test.js` and the money test in `test/core.test.js`.
+
+- **Dollars price hours, never a study.** Pay is credits: one paid hour per
+  `goalStep` IVU past `goalBase`. So the next step is "+$150", a forecast is
+  credits at the likely total, and time off the worklist is minutes at the
+  hourly rate. Nothing pays more for a study read faster.
+- **The next step is the next rung that pays.** Below the base that is the
+  base plus one step: the base itself pays nothing (the first cut showed
+  "Next step 60" worth $0).
+- Counts are in the **filler exam** (lung screening): its IVU and engaged
+  minutes are medians from the log (`fillerStats`), the INI `FillerIVU`
+  wins when set, the IVU table is the fallback. Rounded up, never a fraction.
+- **Forecast**: before 15% of the shift it is the median of the last 60
+  worked days (needs 5), with the middle half as the range; after that
+  today's own projection, with the range shrinking as the day fills in.
+- Take-home is gross times (1 - `TaxRate`%), shown only when a rate is set.
+- **The status line between studies counts down** ("12 MORE TO GOAL", then
+  "3 MORE TO NEXT STEP"), but only after a sign's verdict has had 20 s.
+- **The morning line** comes at the first F4 of the day; **the push** comes
+  once per step, in the last hour of the shift or up to 90 min after it,
+  only when the step is reachable (minutes left + 30, or 45 after the end)
+  and only to someone at the desk. Early or late start is against the
+  median first-open time; more than 2 h apart is a different shift, not
+  shown.
+
+### Off the worklist (`leak.js`)
+
+- The helper sends the **name** of the program in front with every poll
+  (`&fg=`), never a title. `LeakApps` (INI, Settings > Money) lists what is
+  not the work; browsers are left off by default because the work uses them.
+- Counts only during the shift (inside today's reading blocks; without shift
+  times, while a study is open or within an hour of the last sign) and only
+  at the keyboard (physical idle under a minute): **dictating never counts**.
+- A quick look is free: nothing shows for 60 s, then the whole stretch
+  counts. A stretch ends after 20 s back in other programs, so a glance at
+  PowerScribe does not reset it. Each finished stretch is a `leak` row in
+  `RadTempo_Focus.csv`; `focusEntries()` leaves them out of the dashboard.
+- Clicking the orange tab means "this is work": 30 min of quiet, and the
+  stretch so far does not count. Right-click > Settings switches the meter off.
+
 ## The reward bank
 
 `analytics.rewardLedger()` is the single place earnings are computed:

@@ -17,6 +17,9 @@ function defaults() {
     actEnabled: true,
     actIdleMs: 60000,
     hourlyRate: 0,
+    taxRate: 0,
+    leakOn: true,
+    leakApps: 'Code.exe|Cursor.exe|Windsurf.exe|Claude.exe|ChatGPT.exe|WindowsTerminal.exe|powershell.exe|pwsh.exe|cmd.exe|Discord.exe',
     fillerName: 'lung screening',
     fillerMatch: 'LUNG.*(SCREEN|CANCER)|(SCREEN|LDCT).*LUNG',
     fillerIvu: 0,
@@ -78,6 +81,11 @@ function createSettings(file) {
     cfg.actEnabled = String(S('ActivityEnabled', 1)) !== '0';
     v = S('HourlyRate');
     if (!blank(v) && +v > 0) cfg.hourlyRate = +v;
+    v = S('TaxRate');
+    if (!blank(v) && isNum(v) && +v >= 0 && +v <= 90) cfg.taxRate = +v;
+    cfg.leakOn = String(S('LeakMeter', 1)) !== '0';
+    v = S('LeakApps');
+    if (!blank(v)) cfg.leakApps = v;
     v = S('FillerName');
     if (!blank(v)) cfg.fillerName = v;
     v = S('FillerMatch');
@@ -184,6 +192,10 @@ const FIELDS = [
   { group: 'Goals', key: 'FillerIVU', prop: 'fillerIvu', label: 'Filler exam IVU', unit: '0 = from the log', type: 'num', min: 0, max: 50 },
   { group: 'Money', key: 'HourlyRate', prop: 'hourlyRate', label: 'Hourly rate', unit: '$ / hour', type: 'num', min: 0, max: 5000,
     help: 'Prices time (idle gaps, engaged hours), never a study. 0 = no dollar figures.' },
+  { group: 'Money', key: 'TaxRate', prop: 'taxRate', label: 'Tax rate (federal + state)', unit: '%', type: 'num', min: 0, max: 90,
+    help: 'Used only to show take-home next to before-tax dollars. 0 = before tax only.' },
+  { group: 'Money', key: 'LeakApps', prop: 'leakApps', label: 'Programs that are not the work', type: 'text', mono: true,
+    help: 'Program names separated by |. Time at the keyboard in one of these during your shift shows as "off the worklist" on the timer. Only the program name is read, never the window.' },
   { group: 'Money', key: 'IvuPerRvu', prop: 'calScale', label: 'IVU per PowerScribe RVU', type: 'num', min: 0.01, max: 100 },
   { group: 'Rewards', key: 'RewardPerPoint', prop: 'rewardPerPoint', label: 'Dollars per point', unit: '$', type: 'num', min: 0, max: 100 },
   { group: 'Rewards', key: 'RewardWeekCap', prop: 'rewardWeekCap', label: 'Weekly cap', unit: '$', type: 'num', min: 1, max: 100000 },

@@ -231,3 +231,57 @@ test('goal pace: the breakdown and the widget know where the line is on a 12-to-
   assert.match(fs.readFileSync(path.join(r.dir, 'RadTempo.ini'), 'utf8'), /PaceLine=rhythm/);
   assert.equal(r.core.breakdown().pace.line, 'even', 'no rhythm learned yet: still the even line');
 });
+
+test('money: the morning forecast, the countdown between studies and the off-the-worklist meter', async () => {
+  const hist = ['Timestamp,Date,DayOfWeek,Hour,Seconds,Formatted,Modality,DailyStudyNum,ExamText,IVU,Shift,Extras,ActiveSec,ParSec,ProcCode,IVUSrc'];
+  // Six invented past days, 70 IVU each: 10 chest CTs and 10 lung screenings, from 9 AM.
+  for (let d = 19; d <= 24; d++) {
+    const date = `10/${d}/2026`;
+    for (let i = 0; i < 20; i++) {
+      const lung = i % 2 === 1;
+      const h = 9 + Math.floor(i / 3);
+      const hm = `${h}:${String((i % 3) * 20 + 5).padStart(2, '0')}`;
+      hist.push(`${date} ${hm},${date},Mon,${String(h).padStart(2, '0')},600,0:10:00,CT,${i + 1},${lung ? 'CT LUNG CANCER SCREENING' : 'CT CHEST WITH CONTRAST'},${lung ? '1.20' : '5.80'},,,${lung ? 300 : 540},,,`);
+    }
+  }
+  const r = rig({ log: hist.join('\n') + '\n', t0: new Date(2026, 9, 26, 8, 40, 0).getTime() });
+  fs.appendFileSync(path.join(r.dir, 'RadTempo.ini'), '\r\n[Settings]\r\nHourlyRate=150\r\nTaxRate=40\r\n');
+  r.core.loadAll();
+  r.core.saveGoal(81);
+
+  // First F4 of the day: the forecast, in dollars, and the early start.
+  r.core.start();
+  const morning = r.notes.find((n) => /Likely today/.test(n));
+  assert.ok(morning, 'a morning line at the first study');
+  assert.match(morning, /Likely today: 70 IVU =/); // every invented day was 70: no range
+  assert.match(morning, /\$150, \$90 take-home/); // 70 IVU = 1 credit
+  assert.match(morning, /Goal 81 \(\$450\): about 10 lung screenings more than a usual day/);
+  assert.match(morning, /Started \d+ min earlier than usual/);
+  await r.advance(5000);
+  await r.core.stop();
+  await r.advance(25000);
+  // After the sign's verdict has had its 20 s: what is left to the goal.
+  const v = r.core.view();
+  assert.match(v.status, /^\d+ MORE TO GOAL$/);
+  assert.match(v.statusTip, /lung screening/);
+  assert.match(v.statusTip, /Worth \$\d+ before tax, \$\d+ take-home/);
+
+  // Today's money: so far, likely, the next step.
+  const m = r.core.moneyInfo();
+  assert.strictEqual(m.rate, 150);
+  assert.ok(m.forecast && m.forecast.likely >= 70);
+  assert.strictEqual(m.step.next, 67);
+  assert.ok(m.filler.ivu > 1.1 && m.filler.ivu < 1.3 && m.filler.min === 5);
+
+  // A code editor in front within the hour after a sign: off the worklist.
+  for (let i = 0; i < 70; i++) r.core.leakTick('Code.exe', 1000);
+  assert.ok(r.core.view().leak && r.core.view().leak.on);
+  assert.ok(r.notes.some((n) => /Off the worklist: Code\. Every minute costs about \$2\.50/.test(n)));
+  for (let i = 0; i < 25; i++) r.core.leakTick('Nuance.PowerScribe360.exe', 1000);
+  assert.ok(!r.core.view().leak);
+  const focus = fs.readFileSync(path.join(r.dir, 'RadTempo_Focus.csv'), 'utf8');
+  assert.match(focus, /,leak,1\.2/);
+  // The dashboard's focus list never carries it.
+  assert.ok(r.core.focusEntries().every((e) => e.k !== 'l' && e.k !== 'leak'));
+  assert.ok(r.core.moneyInfo().leak.todayMin > 1);
+});

@@ -33,6 +33,12 @@ checked against the source in this repository; the file that does it is named.
   the next and is kept in memory only, never written anywhere.
 - **The selected rows of the PACS worklist**, read only, when asked for an IVU
   forecast.
+- **The name of the program in front** (for example `Code.exe`), once a
+  second, for the "off the worklist" meter: during the user's shift, time at
+  the keyboard in a program on their own list shows on the timer. Only the
+  program's file name is read: **never its window title or anything in it**.
+  It is kept in memory; only the minutes are written (below). The meter can
+  be switched off (right-click > Settings > Off-the-worklist meter).
 
 `tools/helper_check.py` fails the build if the helper ever sends keys or
 messages to another program, shows a window, or catches F4/F12 without
@@ -46,8 +52,9 @@ another, e.g. OneDrive, in Settings > Data):
 - CSV files: one row per study read (date, time, seconds, modality, exam
   title, workload value), daily goals, breaks, rewards. **No patient names,
   MRNs or accession numbers.**
-- `RadTempo_Focus.csv`: one row per focus block earned, reward break taken or
-  workout done (date, time, kind, minutes). It never says what the reward was.
+- `RadTempo_Focus.csv`: one row per focus block earned, reward break taken,
+  workout done or stretch off the worklist (date, time, kind, minutes). It
+  never says what the reward was or which program was in front.
 - `RadTempo_Wellness.json`: the wellness mode and its numbers, their
   reward list (free text they typed, e.g. "Walk 10 min"), their own card
   lines, and which card lines were shown lately.

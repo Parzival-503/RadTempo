@@ -106,6 +106,7 @@ function buildMenu(ctx) {
     { id: 'par', label: 'Par & overtime', icon: 'flag', sub: parSub },
     { id: 'act', label: 'Activity tracking', icon: 'mouse', sub: actSub },
     sep,
+    { id: 'leak:toggle', label: 'Off-the-worklist meter', check: true, on: cfg.leakOn !== false },
     { id: 'login:toggle', label: 'Start with Windows', check: true, on: startWithWindows },
     { id: 'settings', label: 'All settings…', icon: 'sliders' },
   ];
@@ -114,6 +115,7 @@ function buildMenu(ctx) {
 
   return [
     { id: 'dashboard', label: 'Dashboard', icon: 'chart' },
+    { id: 'today', label: 'Today & money', icon: 'coin' },
     { id: 'goal', label: 'Daily goal', icon: 'target', hint: goal.goal > 0 ? `${goal.goal.toFixed(1)}` : '', sub: goalSub },
     ...(cfg.rewardEnabled ? [{ id: 'rewards', label: 'Rewards', icon: 'gift', hint: '$' + reward.balance.toFixed(2), sub: rewardSub }] : []),
     { id: 'well', label: 'Wellness', icon: 'heart', hint: W.ready > 0 ? 'reward ready' : (W.modes.find((m) => m.id === W.mode) || {}).name || '', sub: wellSub },

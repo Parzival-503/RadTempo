@@ -22,6 +22,8 @@ const { createIvuTable, parseIvuCsv, srcTag, isShaky } = require('./ivu');
 const { MODS, MOD_COLORS, modFromExamText } = require('./modality');
 const { createShifts, shiftStats } = require('./shifts');
 const { createWellness } = require('./wellness');
+const MN = require('./money');
+const { createLeak } = require('./leak');
 
 const DET_FIND_GAPS = [2, 2, 3, 4, 5, 7, 10, 12]; // seconds between search attempts
 const DET_VER_GAPS = [20, 40]; // verify passes after the first capture
@@ -91,6 +93,9 @@ function createCore(deps) {
     block: '',
     extras: '',
     staleNote: '',
+    lastSignAt: 0,
+    morningDate: '', // the day the morning forecast was shown
+    pushed: '', // date:rung of the last end-of-shift push
   };
 
   let ivu = createIvuTable([]);
@@ -142,6 +147,49 @@ function createCore(deps) {
 
   const today = () => U.mdy(new Date(now()));
   const rows = () => store.logRows();
+
+  // Off the worklist (leak.js): only during the shift. With shift times that
+  // is inside today's reading blocks; without them, while a study is open or
+  // within an hour of the last sign.
+  function inShiftNow() {
+    const t = U.hourDec(new Date(now()));
+    const wins = P.workWindows(shifts.dayPlan(today()));
+    if (wins.length) return wins.some((w) => t >= w.s && t < w.e);
+    if (s.running) return true;
+    return s.lastSignAt > 0 && now() - s.lastSignAt < 3600000;
+  }
+  const leak = createLeak({
+    now,
+    idleMs,
+    cfg,
+    today,
+    inShift: () => inShiftNow(),
+    onEnd: (min) => {
+      const d = new Date(now());
+      try {
+        store.append('focus', 'Date,Time,Kind,Minutes', `${U.mdy(d)},${U.pad2(d.getHours())}:${U.pad2(d.getMinutes())},leak,${min.toFixed(1)}`);
+      } catch (_) {}
+      focusLog = A.parseFocus(store.readLines('focus'));
+    },
+  });
+  let leakShown = false;
+  // About once a second, with the program in front (from the helper).
+  function leakTick(exe, stepMs) {
+    leak.tick(exe, stepMs);
+    const v = leak.view();
+    if (v.on && !leakShown) {
+      const per = MN.perMinute(cfg);
+      notify(`Off the worklist: ${v.app}.${per > 0 ? ` Every minute costs about $${per.toFixed(2)}.` : ''} Click the orange tab if this is work.`, 6000, 'warn');
+    }
+    leakShown = v.on;
+    return v;
+  }
+  function leakExcuse() {
+    leak.excuse();
+    leakShown = false;
+    notify('Counted as work for the next 30 minutes.', 3000, 'good');
+    changed();
+  }
   const changed = () => onChange(view());
 
   // ------------------------------------------------------------ loading
@@ -160,6 +208,8 @@ function createCore(deps) {
   }
   function loadFocus() {
     focusLog = A.parseFocus(store.readLines('focus'));
+    const d = today();
+    leak.seed(d, focusLog.reduce((a, e) => a + (e.kind === 'leak' && e.date === d ? e.min : 0), 0));
   }
   function loadShiftCache() {
     shifts.loadCache(store.readLines('shifts') || []);
@@ -401,6 +451,11 @@ function createCore(deps) {
     scheduleDetect(DET_FIND_GAPS, 0);
     startTicking();
     if (staleNote) notify(staleNote, 8000, 'warn');
+    else if (s.morningDate !== today() && s.today.count === 0) {
+      s.morningDate = today();
+      const line = morningLine();
+      if (line) notify(line, 12000, 'good');
+    }
     changed();
     return true;
   }
@@ -464,7 +519,8 @@ function createCore(deps) {
       settings.save('ParStreak', cfg.parStreak);
       settings.save('ParBestStreak', cfg.parBestStreak);
     }
-    s.signed = { clock: U.formatClock(elapsed), status, tone };
+    s.signed = { clock: U.formatClock(elapsed), status, tone, at: now() };
+    s.lastSignAt = now();
     s.banner = { text: s.exam || s.banner?.text || '', ivu: s.lastIVU, shaky: isShaky(s.lastSrc, s.lastScore), signed: true };
     if (s.bannerTimer) timers.clearTimeout(s.bannerTimer);
     s.bannerTimer = timers.setTimeout(() => {
@@ -864,7 +920,7 @@ function createCore(deps) {
 
   // Focus blocks, reward breaks and workouts for the dashboard: ISO date, kind, minutes.
   const focusEntries = () =>
-    focusLog.map((e) => {
+    focusLog.filter((e) => e.kind !== 'leak').map((e) => {
       const d = U.parseMdy(e.date);
       return { d: d ? U.isoDate(d) : e.date, t: e.time, k: e.kind === 'block' ? 'b' : e.kind === 'workout' ? 'w' : 'r', m: e.min };
     });
@@ -1015,6 +1071,168 @@ function createCore(deps) {
     return cfg.paceLine;
   }
 
+  // ------------------------------------------------------------ money
+
+  // Past days and the filler exam change only when the log does.
+  let moneyCache = { key: '' };
+  function moneyBase() {
+    const r = rows();
+    const key = `${today()}|${r.length}|${cfg.fillerMatch}|${cfg.fillerIvu}`;
+    if (moneyCache.key !== key) {
+      const f = MN.fillerStats(r, cfg.fillerMatch, ivu.fillerIvu(cfg.fillerMatch, 0));
+      if (Number(cfg.fillerIvu) > 0) f.ivu = Number(cfg.fillerIvu);
+      moneyCache = { key, days: MN.pastDays(r, today()), filler: f };
+    }
+    return moneyCache;
+  }
+
+  // Today's rows: when the first study opened, and IVU signed after an hour.
+  function todayEdges(after = null) {
+    let start = null;
+    let ivuAfter = 0;
+    let lastSign = null;
+    const d = today();
+    for (const p of rows()) {
+      if (p.length < 10 || (p[1] || '').trim() !== d) continue;
+      const h = P.signHour(p);
+      const open = h - U.num(p[4]) / 3600;
+      if (start == null || open < start) start = open;
+      if (lastSign == null || h > lastSign) lastSign = h;
+      if (after != null && h > after) ivuAfter += U.num(p[9]);
+    }
+    if (start == null && s.running) start = U.hourDec(new Date(s.startAt));
+    return { start, ivuAfter, lastSign };
+  }
+
+  // Everything the Today window and the timer say about money and the day.
+  function moneyInfo() {
+    const b = moneyBase();
+    const done = s.today.ivu;
+    const goal = todayGoal();
+    const t = U.hourDec(new Date(now()));
+    const wins = P.workWindows(shifts.dayPlan(today()));
+    const endH = wins.length ? wins[wins.length - 1].e : null;
+    const tot = wins.length ? P.totalHours(wins) : 0;
+    const worked = wins.length ? P.workedHours(wins, t) : 0;
+    const pc = goal > 0 ? goalPace() : null;
+    // Projected end of day: the pace line's own projection when there is a
+    // goal; else today's share of the shift, past the first 15% of it.
+    let projected = pc ? pc.projected : null;
+    if (projected == null && tot > 0 && worked / tot >= 0.15 && worked < tot) projected = done / (worked / tot);
+    const fc = MN.forecast({ days: b.days, done, projected });
+    const edges = todayEdges(endH);
+    const ratePerHour = worked >= 0.5 ? done / worked : null;
+    const early = MN.earlyStart(edges.start, b.days, ratePerHour);
+    const over =
+      endH != null && t > endH && edges.lastSign != null && edges.lastSign > endH
+        ? { min: Math.round((edges.lastSign - endH) * 60), ivu: edges.ivuAfter }
+        : null;
+    const step = MN.nextStep(done, cfg, b.filler);
+    return {
+      rate: cfg.hourlyRate || 0,
+      tax: cfg.taxRate || 0,
+      done,
+      goal,
+      now: MN.pay(done, cfg),
+      forecast: fc,
+      likely: fc ? MN.pay(fc.likely, cfg) : null,
+      toGoal: goal > 0 && done < goal ? MN.toReach(done, goal, b.filler) : null,
+      step,
+      stepMin: MN.minutesFor(step, ratePerHour),
+      filler: { name: cfg.fillerName, ivu: b.filler.ivu, min: b.filler.min, n: b.filler.n },
+      early,
+      over,
+      shiftEnd: endH != null ? P.clock(endH) : null,
+      leak: leak.view(),
+    };
+  }
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const usd = MN.usd;
+
+  // The morning line, shown at the first study of the day.
+  function morningLine() {
+    const m = moneyInfo();
+    const parts = [];
+    if (m.forecast) {
+      const lo = Math.round(m.forecast.low);
+      const hi = Math.round(m.forecast.high);
+      let x = `Likely today: ${Math.round(m.forecast.likely)} IVU${lo < hi ? ` (${lo} to ${hi})` : ''}`;
+      if (m.rate > 0 && m.likely) x += ` = ${usd(m.likely.gross)}${m.tax > 0 ? `, ${usd(m.likely.net)} take-home` : ''}`;
+      parts.push(x + '.');
+    }
+    if (m.goal > 0 && m.toGoal) {
+      const c = MN.pay(m.goal, cfg);
+      let x = `Goal ${+U.fixed(m.goal, 1)}`;
+      if (m.rate > 0) x += ` (${usd(c.gross)})`;
+      const fc = m.forecast;
+      if (fc && fc.likely < m.goal && m.toGoal.n != null) {
+        const extra = MN.toReach(fc.likely, m.goal, m.filler);
+        x += `: about ${plural(extra.n, m.filler.name)} more than a usual day`;
+      }
+      parts.push(x + '.');
+    }
+    if (m.early && m.early.min >= 10) parts.push(`Started ${m.early.min} min earlier than usual${m.early.ivu ? ` (about +${m.early.ivu.toFixed(1)} IVU)` : ''}.`);
+    return parts.join(' ');
+  }
+
+  // The status line between studies: how many filler exams to the goal, or
+  // to the next step once the goal is met.
+  function countdown() {
+    const goal = todayGoal();
+    if (!(goal > 0)) return null;
+    const b = moneyBase();
+    const done = s.today.ivu;
+    const toGoal = done < goal;
+    const target = toGoal ? goal : A.nextRung(done, cfg.goalBase, cfg.goalStep);
+    const r = MN.toReach(done, target, b.filler);
+    if (!(r.gap > 0)) return null;
+    const what = toGoal ? 'GOAL' : 'NEXT STEP';
+    const text = r.n != null ? `${r.n} MORE TO ${what}` : `${r.gap.toFixed(1)} IVU TO ${what}`;
+    let tip = `${r.gap.toFixed(1)} IVU to ${toGoal ? `your goal of ${U.fixed(goal, 1)}` : `the next step (${U.fixed(target, 1)})`}`;
+    if (r.n != null) tip += `: about ${plural(r.n, cfg.fillerName)} at ${b.filler.ivu.toFixed(2)} IVU${r.min != null ? `, ~${Math.round(r.min)} min` : ''}`;
+    const rate = cfg.hourlyRate || 0;
+    if (rate > 0) {
+      const gain = MN.pay(target, cfg).gross - MN.pay(done, cfg).gross;
+      if (gain > 0) tip += `\nWorth ${usd(gain)} before tax${cfg.taxRate > 0 ? `, ${usd(MN.takeHome(gain, cfg))} take-home` : ''}`;
+    }
+    return { text, tip };
+  }
+
+  // Once a minute: in the last hour of the shift, or just after it, say what
+  // the next step is worth when it is close. Once per step a day, and only
+  // to someone at the desk.
+  function pushCheck() {
+    if (s.running || idleMs() > 10 * 60000) return null;
+    const wins = P.workWindows(shifts.dayPlan(today()));
+    if (!wins.length) return null;
+    const t = U.hourDec(new Date(now()));
+    if (t < wins[0].s) return null;
+    const endH = wins[wins.length - 1].e;
+    const worked = P.workedHours(wins, t);
+    const done = s.today.ivu;
+    if (!(done > 0)) return null;
+    const p = MN.pushNow({
+      done,
+      cfg,
+      filler: moneyBase().filler,
+      hoursLeft: t < endH ? P.totalHours(wins) - worked : null,
+      after: t >= endH ? t - endH : null,
+      ratePerHour: worked >= 0.5 ? done / worked : null,
+    });
+    if (!p) return null;
+    const key = `${today()}:${p.next}`;
+    if (s.pushed === key) return null;
+    s.pushed = key;
+    const rate = cfg.hourlyRate || 0;
+    let msg = `${p.gap.toFixed(1)} IVU to the next step (${U.fixed(p.next, 1)})`;
+    if (rate > 0) msg += ` = +${usd(p.gross)}${cfg.taxRate > 0 ? ` (${usd(p.net)} take-home)` : ''}`;
+    msg += p.n != null ? `: about ${plural(p.n, cfg.fillerName)}, ~${Math.round(p.min)} min.` : `: about ${Math.round(p.min)} min at today's rate.`;
+    msg += p.when === 'after' ? ' Worth staying for?' : ' Within reach before the shift ends.';
+    notify(msg, 15000, 'good');
+    return msg;
+  }
+
   // ------------------------------------------------------------ breakdown
 
   function breakdown() {
@@ -1033,6 +1251,7 @@ function createCore(deps) {
       next: A.nextRung(s.today.ivu, cfg.goalBase, cfg.goalStep),
       pace: goalPace(),
       hasSchedule: !!shifts.dayPlan(today()),
+      money: moneyInfo(),
     };
   }
 
@@ -1054,6 +1273,11 @@ function createCore(deps) {
     }
     const prev = s.block;
     updateBlock();
+    if (newDay) {
+      s.pushed = '';
+      s.lastSignAt = 0;
+    }
+    pushCheck();
     if (newDay || prev !== s.block) changed();
     return newDay;
   }
@@ -1096,7 +1320,10 @@ function createCore(deps) {
       examManual: s.examManual,
       well: wellness.widgetView(),
       pace: null,
+      leak: null,
     };
+    const lk = leak.view();
+    if (lk.on || lk.excused) v.leak = lk;
     if (goal > 0) {
       const pc = goalPace();
       if (pc && pc.phase === 'during')
@@ -1107,6 +1334,16 @@ function createCore(deps) {
       v.clock = s.signed ? s.signed.clock : '--:--';
       v.status = s.signed ? s.signed.status : 'READY';
       v.tone = s.signed ? s.signed.tone : 'idle';
+      // Between studies the status says what is left to the goal (after a
+      // sign, once the verdict has had 20 seconds on screen).
+      if (!s.signed || now() - (s.signed.at || 0) > 20000) {
+        const cd = countdown();
+        if (cd) {
+          v.status = cd.text;
+          v.statusTip = cd.tip;
+          v.tone = 'goal';
+        }
+      }
       v.dot = s.signed ? 'done' : 'idle';
       v.slot = { label: 'EXAMS', value: String(s.today.count) };
       v.bar = { pct: 100, color: s.signed ? COLORS.good : null };
@@ -1259,6 +1496,13 @@ function createCore(deps) {
     forecast,
     forecastGoalCheck,
     breakdown,
+    moneyInfo,
+    morningLine,
+    countdown,
+    pushCheck,
+    leakTick,
+    leakExcuse,
+    leakView: () => leak.view(),
     goalPace,
     setPaceLine,
     minuteTick,

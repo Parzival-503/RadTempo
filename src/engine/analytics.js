@@ -275,7 +275,7 @@ function parseFocus(lines) {
     if (p.length < 3) return;
     const date = p[0].trim();
     const kind = p[2].trim().toLowerCase();
-    if (!date || (kind !== 'block' && kind !== 'reward' && kind !== 'workout')) return;
+    if (!date || !['block', 'reward', 'workout', 'leak'].includes(kind)) return;
     out.push({ date, time: (p[1] || '').trim(), kind, min: num(p[3]) });
   });
   return out;

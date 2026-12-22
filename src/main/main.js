@@ -65,6 +65,8 @@ let menuWin;
 let dashWin;
 const panels = new Map(); // view -> BrowserWindow
 let helperIdle = null; // ms, from the helper's last poll
+let helperFg = ''; // name of the program in front (e.g. Code.exe), from the helper
+let helperFgAt = 0;
 let helperIdleAt = 0;
 let classicRunning = false;
 let classicWarned = false;
@@ -244,10 +246,12 @@ function toast(text, ms = 2600, tone = '') {
   const wa = screen.getDisplayMatching(r).workArea;
   let x = Math.round(r.x + r.width / 2 - 180);
   x = Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - 364));
-  let y = r.y - BANNER - 120;
+  // The morning forecast and the end-of-shift push run to a few lines.
+  const h = String(text).length > 120 ? 180 : 120;
+  let y = r.y - BANNER - h;
   const below = y < wa.y;
   if (below) y = r.y + r.height + 4;
-  toastWin.setBounds({ x, y, width: 360, height: 120 });
+  toastWin.setBounds({ x, y, width: 360, height: h });
   toastWin.webContents.send('t:show', { text, ms, tone, below });
   toastWin.showInactive();
 }
@@ -790,6 +794,16 @@ async function runMenu(id) {
         return openPanel('confirm', { action: 'backfill', title: 'Backfill log shifts?', icon: 'history', text: 'Every study in the log is re-attributed to the reading block active when it was signed. A backup of the log is kept first.', ok: 'Backfill' });
       }
       return;
+    case 'today':
+      return openPanel('breakdown');
+    case 'leak':
+      if (a === 'toggle') {
+        cfg.leakOn = cfg.leakOn === false;
+        settings.save('LeakMeter', cfg.leakOn ? 1 : 0);
+        core.changed();
+        return toast(cfg.leakOn ? 'Off-the-worklist meter on.' : 'Off-the-worklist meter off.', 2500);
+      }
+      return;
     case 'act':
       if (a === 'toggle') return core.setSetting('actEnabled', !cfg.actEnabled);
       if (a === 'idle') return core.setSetting('actIdleSec', +b);
@@ -1090,11 +1104,13 @@ async function startHelper() {
   const token = crypto.randomBytes(16).toString('hex');
   bridge = createBridge({
     token,
-    onPoll: ({ idle, classic }) => {
+    onPoll: ({ idle, classic, fg }) => {
       if (Number.isFinite(idle)) {
         helperIdle = idle;
         helperIdleAt = Date.now();
       }
+      helperFg = fg || '';
+      helperFgAt = Date.now();
       supervisor.notePoll();
       if (classic !== classicRunning) {
         classicRunning = classic;
@@ -1199,6 +1215,8 @@ function wireIpc() {
         return core.parNudge(+arg);
       case 'well':
         return core.wellness.open();
+      case 'leak':
+        return core.leakExcuse();
       case 'menu': {
         const r = cardRect();
         const p = arg && Number.isFinite(arg.x) ? { x: r.x - PAD + arg.x, y: r.y - PAD - BANNER + arg.y } : screen.getCursorScreenPoint();
@@ -1234,6 +1252,13 @@ function wireIpc() {
     core.wellness.button(String(id));
   });
   ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()), widgetMouse, dragging: !!drag, card: core.wellness.state.card ? core.wellness.state.card.mode : '', cardShown: !!(cardWin && !cardWin.isDestroyed() && cardWin.isVisible()) } : null));
+  // Tests only: `sec` seconds with `exe` in front, for the off-the-worklist meter.
+  ipcMain.handle('e2e:leak', (_e, exe, sec) => {
+    if (!E2E) return null;
+    for (let i = 0; i < sec; i++) core.leakTick(exe, 1000);
+    pushState(true);
+    return core.leakView();
+  });
   // Tests only: put the workout clock at a given number of desk minutes.
   ipcMain.handle('e2e:deskMin', (_e, min) => {
     if (!E2E) return null;
@@ -1300,7 +1325,11 @@ app.whenReady().then(async () => {
   setInterval(() => core.minuteTick() && setTimeout(() => core.refreshShifts(), 5000), 60000);
   setInterval(() => core.flushPending(), 30000);
   setInterval(() => core.wellness.tick(), 5000);
-  setInterval(() => pushState(), 1000); // the idle clock still moves between studies
+  setInterval(() => {
+    // The off-the-worklist meter: the program in front, if the helper is talking.
+    core.leakTick(Date.now() - helperFgAt < 3000 ? helperFg : '');
+    pushState(); // the idle clock still moves between studies
+  }, 1000);
   setTimeout(() => core.refreshShifts().then((e) => e && logEvent('shifts', e)), 3000);
 
   if (!folder.isSetUp()) openPanel('welcome');

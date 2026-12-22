@@ -389,11 +389,30 @@ async function main() {
     ok((await bd.locator('.pace .pbig').count()) === 1, 'the breakdown shows where the goal line is in the shift');
     ok((await bd.locator('.cps .cp:not(.hd)').count()) >= 7, 'the breakdown lists the hourly checkpoints');
     ok((await bd.locator('.pseg button[data-mode="rhythm"]:not([disabled])').count()) === 1, 'my rhythm is learned from the past shifts');
+    ok((await bd.locator('.mny .mcell').count()) === 3, 'Today opens with so far, likely today and the next step');
+    const mtxt = await bd.locator('.mny').innerText();
+    ok(/\$\d/.test(mtxt) && /take-home|after 40% tax/.test(mtxt), 'Today shows dollars before tax and after tax');
+    ok(/lung cancer screening|lung screening/i.test(mtxt), 'Today counts the next step in lung screenings');
     await shot(bd, '19-panel-breakdown');
     await bd.click('.pseg button:not(.on)');
     await sleep(300);
     await shot(bd, '19b-panel-breakdown-line');
     await esc(bd);
+  }
+  // Off the worklist: a code editor in front during the shift, at the keys.
+  {
+    let lv = await widget.evaluate(() => rt.invoke('e2e:leak', 'Code.exe', 30));
+    ok(lv && !lv.on, 'a quick look at another program is free');
+    lv = await widget.evaluate(() => rt.invoke('e2e:leak', 'Code.exe', 45));
+    ok(lv && lv.on && lv.sec >= 75, 'past a minute in a code editor the timer says off the worklist');
+    await sleep(300);
+    ok(/OFF THE WORKLIST/.test(await widget.locator('#well').innerText()), 'the orange tab reads OFF THE WORKLIST with the minutes');
+    ok(/leaking/.test(await widget.locator('#card').getAttribute('class')), 'the timer glows orange while off the worklist');
+    await shot(widget, '05c-widget-off-worklist');
+    await widget.click('#well');
+    await sleep(400);
+    s = await state();
+    ok(!(s.view.leak && s.view.leak.on), 'clicking the tab counts it as work');
   }
   await widget.click('#aForecast');
   const fc = WIN ? null : await win(app, isPanel('forecast'));

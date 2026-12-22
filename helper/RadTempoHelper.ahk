@@ -15,7 +15,8 @@
 ;    2. reads PowerScribe's EXAMINATION line and Order Data pane, read-only;
 ;    3. reads the rows selected in the PACS worklist (the IVU forecast);
 ;    4. reports physical idle time (A_TimeIdlePhysical ignores keys that
-;       other scripts send).
+;       other scripts send) and the NAME of the program in front (Code.exe),
+;       never its window title or contents.
 ;
 ;  It talks to the app over http://127.0.0.1 with the token in bridge.ini
 ;  (in %RT_HUB_DIR%, set by the app). It is compiled into the app and started
@@ -140,7 +141,11 @@ HubRequest(method, path, body := "", timeoutMs := 600) {
 ; The heartbeat: idle time out, commands back (one per line).
 HubPoll:
     pollClassic := ClassicWindow() ? 1 : 0
-    pollReply := HubRequest("GET", "/poll?idle=" . A_TimeIdlePhysical . "&classic=" . pollClassic, "", 600)
+    ; The NAME of the program in front (e.g. Code.exe), for the app's
+    ; off-the-worklist meter. Never the window title or its contents.
+    pollFg := ""
+    WinGet, pollFg, ProcessName, A
+    pollReply := HubRequest("GET", "/poll?idle=" . A_TimeIdlePhysical . "&classic=" . pollClassic . "&fg=" . RegExReplace(pollFg, "[^A-Za-z0-9._-]", "_"), "", 600)
     Loop, Parse, pollReply, `n, `r
     {
         if (A_LoopField != "")
