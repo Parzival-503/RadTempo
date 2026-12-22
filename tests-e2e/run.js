@@ -413,6 +413,7 @@ async function main() {
     await sleep(400);
     s = await state();
     ok(!(s.view.leak && s.view.leak.on), 'clicking the tab counts it as work');
+    await widget.evaluate(() => rt.invoke('e2e:leak', null, 0));
   }
   await widget.click('#aForecast');
   const fc = WIN ? null : await win(app, isPanel('forecast'));

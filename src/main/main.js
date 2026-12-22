@@ -67,6 +67,7 @@ const panels = new Map(); // view -> BrowserWindow
 let helperIdle = null; // ms, from the helper's last poll
 let helperFg = ''; // name of the program in front (e.g. Code.exe), from the helper
 let helperFgAt = 0;
+let e2eFg = null; // tests only: the program in front, instead of the helper's
 let helperIdleAt = 0;
 let classicRunning = false;
 let classicWarned = false;
@@ -1253,9 +1254,12 @@ function wireIpc() {
   });
   ipcMain.handle('e2e:state', () => (E2E ? { view: core.view(), events, helper: supervisor && supervisor.status(), port: bridgePort, panels: [...panels.keys()], menu: !!(menuWin && menuWin.isVisible()), widgetMouse, dragging: !!drag, card: core.wellness.state.card ? core.wellness.state.card.mode : '', cardShown: !!(cardWin && !cardWin.isDestroyed() && cardWin.isVisible()) } : null));
   // Tests only: `sec` seconds with `exe` in front, for the off-the-worklist meter.
+  // It stays in front until a call with no program (the real helper would
+  // otherwise report the test's own window a second later).
   ipcMain.handle('e2e:leak', (_e, exe, sec) => {
     if (!E2E) return null;
-    for (let i = 0; i < sec; i++) core.leakTick(exe, 1000);
+    e2eFg = exe || null;
+    for (let i = 0; i < (sec || 0); i++) core.leakTick(exe, 1000);
     pushState(true);
     return core.leakView();
   });
@@ -1327,7 +1331,7 @@ app.whenReady().then(async () => {
   setInterval(() => core.wellness.tick(), 5000);
   setInterval(() => {
     // The off-the-worklist meter: the program in front, if the helper is talking.
-    core.leakTick(Date.now() - helperFgAt < 3000 ? helperFg : '');
+    core.leakTick(e2eFg != null ? e2eFg : Date.now() - helperFgAt < 3000 ? helperFg : '');
     pushState(); // the idle clock still moves between studies
   }, 1000);
   setTimeout(() => core.refreshShifts().then((e) => e && logEvent('shifts', e)), 3000);
