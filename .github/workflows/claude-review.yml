@@ -2,7 +2,7 @@ name: Claude review
 
 # Tip #9 (Boris Cherny, Dec 2026): Claude reviews every pull request in CI.
 # Needs the repo secret CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` on the Mac,
-# uses Sina's Claude plan, no API bill). Without the secret this job skips itself.
+# uses the owner's Claude plan, no API bill). Without the secret this job skips itself.
 
 on:
   pull_request:
